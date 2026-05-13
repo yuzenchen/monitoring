@@ -1,0 +1,38 @@
+groups:
+  - name: http_probes
+    rules:
+      - alert: HttpProbeDown
+        expr: probe_success{job="blackbox-http"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 無法存取 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續探測失敗 ≥ 2 分鐘"
+
+      - alert: HttpSlowResponse
+        expr: probe_duration_seconds{job="blackbox-http"} > 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>3s)"
+          description: "{{ $labels.instance }} 持續 5 分鐘回應 > 3 秒,目前 {{ $value | humanizeDuration }}"
+
+      - alert: HttpStatusNot2xx
+        expr: probe_http_status_code{job="blackbox-http"} != 0 and probe_success{job="blackbox-http"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] HTTP 狀態異常 {{ $value }}"
+          description: "{{ $labels.instance }} 回傳非 2xx 狀態碼"
+
+      - alert: TlsCertExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox-http"} - time()) / 86400 < 14
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.instance }}] TLS 憑證即將到期"
+          description: "剩餘 {{ $value | humanize }} 天後到期 — 請確認自動續期狀態"

@@ -1,0 +1,15 @@
+- targets:
+    - https://yuzenchen.github.io/petsnack/
+  labels:
+    project: wama-house
+    service: web
+    env: prod
+    team: backend
+
+- targets:
+    - https://petsnack-backend.onrender.com/health
+  labels:
+    project: wama-house
+    service: api
+    env: prod
+    team: backend

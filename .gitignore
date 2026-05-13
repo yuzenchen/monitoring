@@ -1,0 +1,9 @@
+# 機密
+.env
+alertmanager/secrets/telegram_token
+alertmanager/secrets/*.token
+alertmanager/secrets/line_*
+
+# 本機資料 (volume 是 docker named volume,不會出現在這,但保險)
+data/
+*.log
