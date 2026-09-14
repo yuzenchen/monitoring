@@ -84,11 +84,11 @@ modules:
       validate_answer_rrs:
         fail_if_none_matches_regexp:
           - ".*\tIN\t(A|CNAME)\t.+"
-  dns_petsnack_backend_onrender_com:
+  dns_yuzen_tw:
     prober: dns
     timeout: 5s
     dns:
-      query_name: "petsnack-backend.onrender.com"
+      query_name: "yuzen.tw"
       query_type: "A"
       preferred_ip_protocol: "ip4"
       validate_answer_rrs:

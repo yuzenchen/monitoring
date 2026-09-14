@@ -26,6 +26,12 @@ VALID_HOSTING = {"paas", "vps", "shared"}
 REQUIRED_LABELS = {"client", "project", "service", "env", "tier", "hosting"}
 SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
+# HTTP / TCP 目標可用的檢查週期(label interval);預設 1m。30s 的 timeout 較短,不適合冷啟動模組。
+INTERVALS = ["30s", "1m", "2m", "5m", "15m"]
+DEFAULT_INTERVAL = "1m"
+HTTP_TIMEOUTS = {"30s": "25s", "1m": "50s", "2m": "50s", "5m": "50s", "15m": "50s"}
+TCP_TIMEOUTS = {"30s": "10s", "1m": "10s", "2m": "10s", "5m": "10s", "15m": "10s"}
+
 GENERATED_HEADER = "# 本檔由 tools/gen_config.py 依 clients/clients.yml 產生 — 請勿手改,改 clients.yml 後重跑 scripts/gen-config.ps1\n"
 
 
@@ -114,6 +120,12 @@ def render_alertmanager(cfg: dict, env: Environment) -> str:
         "deadman": secret_present("deadman_url"),
     }
     return GENERATED_HEADER + env.get_template("alertmanager.yml.j2").render(**ctx)
+
+
+def render_prometheus(env: Environment) -> str:
+    return ("# 本檔由 tools/gen_config.py 產生(tools/templates/prometheus.yml.j2)— 請改範本後重跑 scripts/gen-config.ps1\n"
+            + env.get_template("prometheus.yml.j2").render(
+        intervals=INTERVALS, default_interval=DEFAULT_INTERVAL, http_timeouts=HTTP_TIMEOUTS, tcp_timeouts=TCP_TIMEOUTS))
 
 
 def render_blackbox(cfg: dict, env: Environment) -> str:
@@ -206,6 +218,13 @@ def lint_targets(cfg: dict) -> int:
             if labels.get("tier") not in VALID_TIERS:
                 errors += 1
                 print(f"[lint] {rel}#{i}: tier 值不合法 {labels.get('tier')!r}")
+            iv = labels.get("interval")
+            if iv is not None and str(iv) not in INTERVALS:
+                print(f"[lint] {rel}#{i}: interval {iv!r} 不在允許值 {INTERVALS}")
+                errors += 1
+            if "paused" in labels and str(labels["paused"]).lower() not in ("true", "false"):
+                print(f"[lint] {rel}#{i}: paused 需為 \"true\" / \"false\"")
+                errors += 1
             if not entry.get("targets"):
                 print(f"[lint] {rel}#{i}: targets 為空")
                 errors += 1
@@ -221,6 +240,7 @@ def main() -> None:
     env = jinja_env()
     write_if_changed(ROOT / "alertmanager" / "alertmanager.yml", render_alertmanager(cfg, env), check_only)
     write_if_changed(ROOT / "blackbox" / "blackbox.yml", render_blackbox(cfg, env), check_only)
+    write_if_changed(ROOT / "prometheus" / "prometheus.yml", render_prometheus(env), check_only)
     for c in cfg["clients"]:
         render_domain_targets(c, check_only)
     errors = lint_targets(cfg)

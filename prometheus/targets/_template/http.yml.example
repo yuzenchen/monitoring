@@ -9,3 +9,5 @@
     hosting: shared          # paas / vps / shared
     domain: example.com.tw
     module: http_2xx_html    # http_2xx / http_2xx_html / http_json_ok / http_2xx_slow
+    # interval: 5m           # 選填:檢查週期 30s / 1m(預設)/ 2m / 5m / 15m
+    # paused: "true"         # 選填:暫停(不探測、不告警,設定保留)

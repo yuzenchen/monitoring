@@ -98,6 +98,7 @@ SLA 時間戳的意義(對應合約名詞):**回覆** = `ack`(確認收到並掌
 2. 建 `prometheus/targets/http/<slug>.yml`(從 `prometheus/targets/_template/http.yml.example` 複製)。
    - 必填 label:`client / project / service / env / tier / hosting`,`client` 需等於檔名、`tier` 需等於 clients.yml(lint 會擋)。
    - `module` 選擇:`http_2xx`(一般)、`http_2xx_html`(HTML 頁,檢查 `</html>` 與錯誤字串)、`http_json_ok`(健康 JSON)、`http_2xx_slow`(Render free 冷啟動,搭配 `cold_start: "true"`)。
+   - 選填 label:`interval`(檢查週期 `30s / 1m / 2m / 5m / 15m`,預設 1m)、`paused: "true"`(暫停:不探測、不告警,設定保留)。實作方式是每種週期一個 scrape job 共用同一批檔案,再把 job label 統一為 `blackbox-http` / `blackbox-tcp`,規則與儀表板不受影響。
    - 有 VPS 的客戶另加 `targets/tcp|icmp|node|cadvisor/<slug>.yml`;VPS 端用 `vps/docker-compose.exporters.yml`,建議經 Tailscale 拉取。
 3. `.\scripts\gen-config.ps1`(會自動產生 `targets/dns/<slug>.yml`、`targets/domain/<slug>.yml`)。
 4. http://localhost:9090/targets 確認 UP,然後 `.\scripts\test-alert.ps1 -Client <slug>` 走一次告警。
@@ -167,7 +168,7 @@ docker-compose.yml            prometheus / blackbox / domain-exporter / alertman
 clients/clients.yml           客戶登錄檔(gitignored)← 單一事實來源
 clients/holidays_tw.yml       假日表(基本維運 SLA 營業日)
 clients/usage/<slug>-YYYY-MM.yml  月報用量章節(手填,gitignored)
-prometheus/prometheus.yml     scrape jobs(file_sd:targets/<kind>/*.yml)
+prometheus/prometheus.yml     由 gen-config 產生(tools/templates/prometheus.yml.j2):每種檢查週期一個 blackbox-http/tcp job
 prometheus/rules/*.yml        告警與 recording rules
 prometheus/targets/<kind>/<slug>.yml  探測目標(dns、domain 由 gen-config 產生)
 blackbox/blackbox.yml         由 gen-config 產生(靜態模組 + 每網域 DNS 模組)

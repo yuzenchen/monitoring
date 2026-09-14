@@ -32,6 +32,7 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mu
 #toast{position:fixed;right:18px;bottom:18px;background:#111827;color:#fff;padding:10px 14px;border-radius:8px;display:none;max-width:420px;z-index:9}
 dialog{border:1px solid var(--line);border-radius:12px;padding:18px;width:520px;max-width:95vw}dialog::backdrop{background:rgba(0,0,0,.3)}
 .empty{padding:30px;text-align:center;color:var(--muted)}
+tr.paused td:not(:first-child){opacity:.55}
 </style>
 </head>
 <body>
@@ -166,15 +167,15 @@ function renderDetail() {
 
   <div class="card">
     <h2>HTTP 目標(網站 / API)<span class="sp"></span><button id="btn-add-http">＋ 新增</button></h2>
-    <table><thead><tr><th style="width:34%">URL</th><th>服務</th><th>檢查方式</th><th title="Render free 冷啟動:timeout 45s、慢回應門檻放寬">冷啟動</th><th>狀態</th><th>HTTP</th><th>回應</th><th>憑證</th><th>告警</th><th></th></tr></thead>
+    <table><thead><tr><th title="取消勾選 = 暫停:Prometheus 略過此目標,不探測、不告警,設定保留">啟用</th><th style="width:30%">URL</th><th>服務</th><th>檢查方式</th><th>週期</th><th title="Render free 冷啟動:timeout 45s、慢回應門檻放寬">冷啟動</th><th>狀態</th><th>HTTP</th><th>回應</th><th>憑證</th><th>告警</th><th></th></tr></thead>
     <tbody id="tb-http">${DATA.http.map(httpRow).join('')}</tbody></table>
-    <p class="muted">檢查方式:http_2xx 一般;http_2xx_html 檢查完整 HTML 與錯誤字串;http_json_ok 檢查 status ok;http_2xx_slow 冷啟動。</p>
+    <p class="muted">檢查方式:http_2xx 一般;http_2xx_html 檢查完整 HTML 與錯誤字串;http_json_ok 檢查 status ok;http_2xx_slow 冷啟動。週期預設 1m;30s 的逾時只有 25 秒,不要搭配冷啟動。告警的 for 時間(2 分鐘)不變,週期越長偵測越慢。</p>
     <div class="row" style="justify-content:flex-end"><button class="primary" id="btn-save-http">儲存並套用</button></div>
   </div>
 
   <div class="card">
     <h2>TCP 服務埠<span class="sp"></span><button id="btn-add-tcp">＋ 新增</button></h2>
-    <table><thead><tr><th style="width:40%">host:port</th><th>服務</th><th>狀態</th><th></th></tr></thead>
+    <table><thead><tr><th>啟用</th><th style="width:36%">host:port</th><th>服務</th><th>週期</th><th>狀態</th><th></th></tr></thead>
     <tbody id="tb-tcp">${DATA.tcp.map(tcpRow).join('')}</tbody></table>
     <div class="row" style="justify-content:flex-end"><button class="primary" id="btn-save-tcp">儲存並套用</button></div>
   </div>
@@ -187,33 +188,36 @@ function renderDetail() {
     <div class="row" style="justify-content:flex-end"><button class="primary" id="btn-save-dom">儲存並套用</button></div>
   </div>`;
 
-  $('#btn-add-http').onclick = () => $('#tb-http').insertAdjacentHTML('beforeend', httpRow({url:'https://', service:'web', module:'http_2xx_html', cold_start:false}));
-  $('#btn-add-tcp').onclick = () => $('#tb-tcp').insertAdjacentHTML('beforeend', tcpRow({address:'', service:'tcp'}));
+  $('#btn-add-http').onclick = () => $('#tb-http').insertAdjacentHTML('beforeend', httpRow({url:'https://', service:'web', module:'http_2xx_html', cold_start:false, enabled:true, interval:OPTS.default_interval}));
+  $('#btn-add-tcp').onclick = () => $('#tb-tcp').insertAdjacentHTML('beforeend', tcpRow({address:'', service:'tcp', enabled:true, interval:OPTS.default_interval}));
   $('#btn-add-dom').onclick = () => $('#tb-dom').insertAdjacentHTML('beforeend', domRow({name:'', check_dns:true, check_whois:true, expect:[]}));
   $('#detail').addEventListener('click', e => { if (e.target.matches('[data-del]')) e.target.closest('tr').remove(); });
   $('#btn-save-client').onclick = saveClient;
-  $('#btn-save-http').onclick = () => saveList('http', '#tb-http', tr => ({url: tr.querySelector('[name=url]').value, service: tr.querySelector('[name=service]').value, module: tr.querySelector('[name=module]').value, cold_start: tr.querySelector('[name=cold]').checked}));
-  $('#btn-save-tcp').onclick = () => saveList('tcp', '#tb-tcp', tr => ({address: tr.querySelector('[name=address]').value, service: tr.querySelector('[name=service]').value}));
+  $('#btn-save-http').onclick = () => saveList('http', '#tb-http', tr => ({url: tr.querySelector('[name=url]').value, service: tr.querySelector('[name=service]').value, module: tr.querySelector('[name=module]').value, cold_start: tr.querySelector('[name=cold]').checked, enabled: tr.querySelector('[name=enabled]').checked, interval: tr.querySelector('[name=interval]').value}));
+  $('#btn-save-tcp').onclick = () => saveList('tcp', '#tb-tcp', tr => ({address: tr.querySelector('[name=address]').value, service: tr.querySelector('[name=service]').value, enabled: tr.querySelector('[name=enabled]').checked, interval: tr.querySelector('[name=interval]').value}));
   $('#btn-save-dom').onclick = () => saveList('domains', '#tb-dom', tr => ({name: tr.querySelector('[name=name]').value, check_dns: tr.querySelector('[name=dns]').checked, check_whois: tr.querySelector('[name=whois]').checked, expect: tr.querySelector('[name=expect]').value.split(',').map(s=>s.trim()).filter(Boolean)}));
   $('#btn-del-client').onclick = async () => { if (!confirm(`確定刪除客戶 ${c.name}(${c.slug})與其所有監控目標?`)) return; await run(async () => { await api('DELETE', `/manage/clients/${c.slug}`); CUR=null; $('#detail').innerHTML='<div class="card empty">已刪除,請套用變更</div>'; await connect(); }); };
   document.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
     b.disabled = true; try { await saveClient(false); const r = await api('POST', `/manage/clients/${c.slug}/test-notify?channel=${b.dataset.test}`); toast(r.ok ? `${b.dataset.test} 測試訊息已送出` : `${b.dataset.test} 失敗:${r.error}`, 6000); } catch (e) { toast(e.message); } b.disabled = false; });
 }
+const ivOpts = v => OPTS.intervals.map(x => `<option ${x===v?'selected':''}>${x}</option>`).join('');
+const enCell = t => `<td style="text-align:center"><input type="checkbox" name="enabled" ${t.enabled!==false?'checked':''} title="啟用 / 暫停"></td>`;
 function httpRow(t) { const modOpts = OPTS.http_modules.map(x => `<option ${x===t.module?'selected':''}>${x}</option>`).join('');
-  return `<tr data-inst="${esc(t.url)}"><td><input type="text" name="url" value="${esc(t.url)}"></td><td><input type="text" name="service" value="${esc(t.service)}" style="width:90px"></td>
-  <td><select name="module">${modOpts}</select></td><td style="text-align:center"><input type="checkbox" name="cold" ${t.cold_start?'checked':''}></td>
+  return `<tr data-inst="${esc(t.url)}" class="${t.enabled===false?'paused':''}">${enCell(t)}<td><input type="text" name="url" value="${esc(t.url)}"></td><td><input type="text" name="service" value="${esc(t.service)}" style="width:90px"></td>
+  <td><select name="module">${modOpts}</select></td><td><select name="interval" style="width:70px">${ivOpts(t.interval || OPTS.default_interval)}</select></td><td style="text-align:center"><input type="checkbox" name="cold" ${t.cold_start?'checked':''}></td>
   <td class="s-up">—</td><td class="s-code">—</td><td class="s-sec">—</td><td class="s-cert">—</td><td class="s-alert">—</td><td><button data-del class="danger">刪除</button></td></tr>`; }
-function tcpRow(t) { return `<tr data-inst="${esc(t.address)}"><td><input type="text" name="address" value="${esc(t.address)}" placeholder="db.example.com:5432"></td><td><input type="text" name="service" value="${esc(t.service)}" style="width:110px"></td><td class="s-up">—</td><td><button data-del class="danger">刪除</button></td></tr>`; }
+function tcpRow(t) { return `<tr data-inst="${esc(t.address)}" class="${t.enabled===false?'paused':''}">${enCell(t)}<td><input type="text" name="address" value="${esc(t.address)}" placeholder="db.example.com:5432"></td><td><input type="text" name="service" value="${esc(t.service)}" style="width:110px"></td><td><select name="interval" style="width:70px">${ivOpts(t.interval || OPTS.default_interval)}</select></td><td class="s-up">—</td><td><button data-del class="danger">刪除</button></td></tr>`; }
+const isPaused = tr => !tr.querySelector('[name=enabled]').checked;
 function domRow(d) { return `<tr data-inst="${esc(d.name)}"><td><input type="text" name="name" value="${esc(d.name)}" placeholder="example.com.tw"></td>
   <td style="text-align:center"><input type="checkbox" name="dns" ${d.check_dns?'checked':''}></td><td style="text-align:center"><input type="checkbox" name="whois" ${d.check_whois?'checked':''}></td>
   <td><input type="text" name="expect" value="${esc(d.expect.join(', '))}"></td><td class="s-r1">—</td><td class="s-r2">—</td><td class="s-exp">—</td><td><button data-del class="danger">刪除</button></td></tr>`; }
 
 function paintStatus() {
   document.querySelectorAll('#tb-http tr').forEach(tr => { const s = (STATUS.http||{})[tr.dataset.inst];
-    tr.querySelector('.s-up').innerHTML = stUp(s?.up); tr.querySelector('.s-code').textContent = s?.code ?? '—';
+    tr.querySelector('.s-up').innerHTML = isPaused(tr) ? '<span class="st na">已暫停</span>' : stUp(s?.up); tr.querySelector('.s-code').textContent = s?.code ?? '—';
     tr.querySelector('.s-sec').textContent = s?.seconds!==undefined ? s.seconds+'s' : '—'; tr.querySelector('.s-cert').innerHTML = stDays(s?.cert_days);
     const al = (STATUS.firing||{})[tr.dataset.inst]; tr.querySelector('.s-alert').innerHTML = al ? `<span class="st bad">${esc(al.join(', '))}</span>` : '<span class="st ok">無</span>'; });
-  document.querySelectorAll('#tb-tcp tr').forEach(tr => { const s = (STATUS.tcp||{})[tr.dataset.inst]; tr.querySelector('.s-up').innerHTML = stUp(s?.up); });
+  document.querySelectorAll('#tb-tcp tr').forEach(tr => { const s = (STATUS.tcp||{})[tr.dataset.inst]; tr.querySelector('.s-up').innerHTML = isPaused(tr) ? '<span class="st na">已暫停</span>' : stUp(s?.up); });
   document.querySelectorAll('#tb-dom tr').forEach(tr => { const d = (STATUS.dns||{})[tr.dataset.inst] || {}, w = (STATUS.whois||{})[tr.dataset.inst];
     tr.querySelector('.s-r1').innerHTML = stUp(d['1.1.1.1']); tr.querySelector('.s-r2').innerHTML = stUp(d['8.8.8.8']);
     tr.querySelector('.s-exp').innerHTML = w ? (w.ok===false ? '<span class="st warn">whois 失敗</span>' : stDays(w.days)) : (tr.querySelector('[name=whois]').checked ? '<span class="st na">尚無資料</span>' : '<span class="st na">未啟用</span>'); });

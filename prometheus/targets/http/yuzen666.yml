@@ -1,0 +1,12 @@
+# 客戶 yuzen666 HTTP 探測目標 — 由管理 UI 寫入(也可手改,檔名 = client slug)
+- targets:
+  - https://yuzen.tw
+  labels:
+    client: yuzen666
+    project: yuzen666
+    tier: advanced
+    hosting: paas
+    service: web
+    env: prod
+    module: http_2xx_html
+    domain: yuzen.tw

@@ -29,6 +29,8 @@ CLIENTS_FILE = WORK_ROOT / "clients" / "clients.yml"
 TARGETS = WORK_ROOT / "prometheus" / "targets"
 SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 HTTP_MODULES = ["http_2xx", "http_2xx_html", "http_json_ok", "http_2xx_slow"]
+INTERVALS = ["30s", "1m", "2m", "5m", "15m"]
+DEFAULT_INTERVAL = "1m"
 TIERS = ["basic", "advanced", "agent"]
 HOSTINGS = ["paas", "vps", "shared"]
 
@@ -110,12 +112,16 @@ class HttpTarget(BaseModel):
     module: str = "http_2xx"
     env: str = "prod"
     cold_start: bool = False
+    enabled: bool = True
+    interval: str = DEFAULT_INTERVAL
 
 
 class TcpTarget(BaseModel):
     address: str            # host:port
     service: str = "tcp"
     env: str = "prod"
+    enabled: bool = True
+    interval: str = DEFAULT_INTERVAL
 
 
 class DomainItem(BaseModel):
@@ -161,7 +167,7 @@ def overview() -> dict:
         "clients": out,
         "secrets": {"telegram_token": bool(read_secret("telegram_token")), "smtp_password": bool(read_secret("smtp_password")),
                     "line_channel_token": bool(read_secret("line_channel_token"))},
-        "options": {"tiers": TIERS, "hostings": HOSTINGS, "http_modules": HTTP_MODULES},
+        "options": {"tiers": TIERS, "hostings": HOSTINGS, "http_modules": HTTP_MODULES, "intervals": INTERVALS, "default_interval": DEFAULT_INTERVAL},
     }
 
 
@@ -198,12 +204,14 @@ def get_client(slug: str) -> dict:
         lb = e.get("labels") or {}
         for url in e.get("targets") or []:
             http_items.append({"url": url, "service": lb.get("service", "web"), "module": lb.get("module", "http_2xx"),
-                               "env": lb.get("env", "prod"), "cold_start": str(lb.get("cold_start", "")).lower() == "true"})
+                               "env": lb.get("env", "prod"), "cold_start": str(lb.get("cold_start", "")).lower() == "true",
+                               "enabled": str(lb.get("paused", "")).lower() != "true", "interval": str(lb.get("interval", DEFAULT_INTERVAL))})
     tcp_items = []
     for e in _read_targets("tcp", slug):
         lb = e.get("labels") or {}
         for addr in e.get("targets") or []:
-            tcp_items.append({"address": addr, "service": lb.get("service", "tcp"), "env": lb.get("env", "prod")})
+            tcp_items.append({"address": addr, "service": lb.get("service", "tcp"), "env": lb.get("env", "prod"),
+                              "enabled": str(lb.get("paused", "")).lower() != "true", "interval": str(lb.get("interval", DEFAULT_INTERVAL))})
     domains = [{"name": d["name"], "check_dns": True, "check_whois": not d.get("skip_whois", False),
                 "expect": d.get("expect") or []} for d in (c.get("domains") or [])]
     return {"client": _client_view(c), "http": http_items, "tcp": tcp_items, "domains": domains}
@@ -267,6 +275,15 @@ def delete_client(slug: str) -> dict:
     return {"ok": True}
 
 
+def _apply_schedule(labels: dict, enabled: bool, interval: str) -> None:
+    if interval not in INTERVALS:
+        raise HTTPException(400, f"檢查週期不合法:{interval}(可用 {INTERVALS})")
+    if interval != DEFAULT_INTERVAL:
+        labels["interval"] = interval
+    if not enabled:
+        labels["paused"] = "true"
+
+
 def _base_labels(c: dict) -> dict:
     return {"client": c["slug"], "project": c.get("project", c["slug"]), "tier": c["tier"], "hosting": c.get("hosting", "paas")}
 
@@ -288,6 +305,7 @@ def put_http(slug: str, body: ListBody) -> dict:
         labels["domain"] = host
         if t.cold_start:
             labels["cold_start"] = "true"
+        _apply_schedule(labels, t.enabled, t.interval)
         entries.append({"targets": [url], "labels": labels})
     _write_targets("http", slug, entries)
     return {"ok": True, "count": len(entries)}
@@ -303,7 +321,9 @@ def put_tcp(slug: str, body: ListBody) -> dict:
         addr = t.address.strip()
         if not re.match(r"^[A-Za-z0-9.\-\[\]:]+:\d{1,5}$", addr):
             raise HTTPException(400, f"TCP 目標需為 host:port:{addr}")
-        entries.append({"targets": [addr], "labels": {**_base_labels(c), "service": t.service.strip() or "tcp", "env": t.env or "prod"}})
+        labels = {**_base_labels(c), "service": t.service.strip() or "tcp", "env": t.env or "prod"}
+        _apply_schedule(labels, t.enabled, t.interval)
+        entries.append({"targets": [addr], "labels": labels})
     _write_targets("tcp", slug, entries)
     return {"ok": True, "count": len(entries)}
 

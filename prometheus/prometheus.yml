@@ -1,3 +1,4 @@
+# 本檔由 tools/gen_config.py 產生(tools/templates/prometheus.yml.j2)— 請改範本後重跑 scripts/gen-config.ps1
 global:
   scrape_interval: 60s
   scrape_timeout: 15s
@@ -13,11 +14,11 @@ alerting:
     - static_configs:
         - targets: ['alertmanager:9093']
 
-# 共用 relabel 說明(blackbox 類 job 皆相同):
-#   __address__ -> __param_target(探測目標)
-#   __param_target -> instance
-#   label module(若有)-> __param_module(覆寫 job 預設 module)
-#   __address__ -> blackbox:9115
+# 說明:
+#  - HTTP / TCP 目標支援每目標「檢查週期」(label interval:30s / 1m / 2m / 5m / 15m,預設 1m)與「暫停」(label paused: "true")。
+#    做法:每種週期一個 scrape job,共用同一批 targets 檔,以 relabel keep 篩選自己的週期、drop 暫停者,
+#    最後把 job label 統一改回 blackbox-http / blackbox-tcp,規則與儀表板不受影響。
+#  - blackbox 類 job 共用 relabel:__address__ -> __param_target -> instance;label module -> __param_module。
 scrape_configs:
   - job_name: 'prometheus'
     static_configs:
@@ -36,15 +37,22 @@ scrape_configs:
       - targets: ['incident-log:8080']
 
   # ---------- HTTP ----------
-  - job_name: 'blackbox-http'
+  - job_name: 'blackbox-http-30s'
     metrics_path: /probe
-    scrape_timeout: 50s          # 允許 http_2xx_slow(45s)給 Render 冷啟動
+    scrape_interval: 30s
+    scrape_timeout: 25s
     params:
-      module: [http_2xx]
+      module: ['http_2xx']
     file_sd_configs:
       - files: ['targets/http/*.yml']
         refresh_interval: 30s
     relabel_configs:
+      - source_labels: [interval]
+        regex: '^30s$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [__param_target]
@@ -54,16 +62,138 @@ scrape_configs:
         target_label: __param_module
       - target_label: __address__
         replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-http
+
+  - job_name: 'blackbox-http'
+    metrics_path: /probe
+    scrape_interval: 1m
+    scrape_timeout: 50s
+    params:
+      module: ['http_2xx']
+    file_sd_configs:
+      - files: ['targets/http/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [interval]
+        regex: '^(|1m)$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-http
+
+  - job_name: 'blackbox-http-2m'
+    metrics_path: /probe
+    scrape_interval: 2m
+    scrape_timeout: 50s
+    params:
+      module: ['http_2xx']
+    file_sd_configs:
+      - files: ['targets/http/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [interval]
+        regex: '^2m$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-http
+
+  - job_name: 'blackbox-http-5m'
+    metrics_path: /probe
+    scrape_interval: 5m
+    scrape_timeout: 50s
+    params:
+      module: ['http_2xx']
+    file_sd_configs:
+      - files: ['targets/http/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [interval]
+        regex: '^5m$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-http
+
+  - job_name: 'blackbox-http-15m'
+    metrics_path: /probe
+    scrape_interval: 15m
+    scrape_timeout: 50s
+    params:
+      module: ['http_2xx']
+    file_sd_configs:
+      - files: ['targets/http/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [interval]
+        regex: '^15m$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-http
 
   # ---------- TCP ----------
-  - job_name: 'blackbox-tcp'
+  - job_name: 'blackbox-tcp-30s'
     metrics_path: /probe
+    scrape_interval: 30s
+    scrape_timeout: 10s
     params:
-      module: [tcp_connect]
+      module: ['tcp_connect']
     file_sd_configs:
       - files: ['targets/tcp/*.yml']
         refresh_interval: 30s
     relabel_configs:
+      - source_labels: [interval]
+        regex: '^30s$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [__param_target]
@@ -73,6 +203,120 @@ scrape_configs:
         target_label: __param_module
       - target_label: __address__
         replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-tcp
+
+  - job_name: 'blackbox-tcp'
+    metrics_path: /probe
+    scrape_interval: 1m
+    scrape_timeout: 10s
+    params:
+      module: ['tcp_connect']
+    file_sd_configs:
+      - files: ['targets/tcp/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [interval]
+        regex: '^(|1m)$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-tcp
+
+  - job_name: 'blackbox-tcp-2m'
+    metrics_path: /probe
+    scrape_interval: 2m
+    scrape_timeout: 10s
+    params:
+      module: ['tcp_connect']
+    file_sd_configs:
+      - files: ['targets/tcp/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [interval]
+        regex: '^2m$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-tcp
+
+  - job_name: 'blackbox-tcp-5m'
+    metrics_path: /probe
+    scrape_interval: 5m
+    scrape_timeout: 10s
+    params:
+      module: ['tcp_connect']
+    file_sd_configs:
+      - files: ['targets/tcp/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [interval]
+        regex: '^5m$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-tcp
+
+  - job_name: 'blackbox-tcp-15m'
+    metrics_path: /probe
+    scrape_interval: 15m
+    scrape_timeout: 10s
+    params:
+      module: ['tcp_connect']
+    file_sd_configs:
+      - files: ['targets/tcp/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [interval]
+        regex: '^15m$'
+        action: keep
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+      - target_label: job
+        replacement: blackbox-tcp
 
   # ---------- DNS(targets 由 gen-config 依 clients.yml domains 產生)----------
   - job_name: 'blackbox-dns'
@@ -102,6 +346,9 @@ scrape_configs:
       - files: ['targets/icmp/*.yml']
         refresh_interval: 30s
     relabel_configs:
+      - source_labels: [paused]
+        regex: 'true'
+        action: drop
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [__param_target]

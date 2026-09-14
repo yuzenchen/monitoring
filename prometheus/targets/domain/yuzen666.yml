@@ -1,0 +1,11 @@
+# 本檔由 tools/gen_config.py 依 clients/clients.yml 產生 — 請勿手改,改 clients.yml 後重跑 scripts/gen-config.ps1
+- targets:
+  - yuzen.tw
+  labels:
+    client: yuzen666
+    tier: advanced
+    env: prod
+    hosting: paas
+    project: yuzen666
+    service: domain
+    domain: yuzen.tw
