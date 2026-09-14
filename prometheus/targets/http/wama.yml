@@ -10,6 +10,7 @@
     env: prod
     module: http_2xx_html
     domain: umimididi.com
+    interval: 5m
 - targets:
   - https://petsnack-backend.onrender.com/health
   labels:
@@ -22,3 +23,4 @@
     module: http_2xx_slow
     domain: petsnack-backend.onrender.com
     cold_start: 'true'
+    paused: 'true'

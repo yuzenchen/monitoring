@@ -31,6 +31,7 @@ INTERVALS = ["30s", "1m", "2m", "5m", "15m"]
 DEFAULT_INTERVAL = "1m"
 HTTP_TIMEOUTS = {"30s": "25s", "1m": "50s", "2m": "50s", "5m": "50s", "15m": "50s"}
 TCP_TIMEOUTS = {"30s": "10s", "1m": "10s", "2m": "10s", "5m": "10s", "15m": "10s"}
+INTERVAL_SECONDS = {"30s": 30, "1m": 60, "2m": 120, "5m": 300, "15m": 900}
 
 GENERATED_HEADER = "# 本檔由 tools/gen_config.py 依 clients/clients.yml 產生 — 請勿手改,改 clients.yml 後重跑 scripts/gen-config.ps1\n"
 
@@ -126,6 +127,15 @@ def render_prometheus(env: Environment) -> str:
     return ("# 本檔由 tools/gen_config.py 產生(tools/templates/prometheus.yml.j2)— 請改範本後重跑 scripts/gen-config.ps1\n"
             + env.get_template("prometheus.yml.j2").render(
         intervals=INTERVALS, default_interval=DEFAULT_INTERVAL, http_timeouts=HTTP_TIMEOUTS, tcp_timeouts=TCP_TIMEOUTS))
+
+
+def render_probe_rules(env: Environment) -> str:
+    """HTTP / TCP 告警規則:3n+1 視窗,每種週期一組。"""
+    return ("# 本檔由 tools/gen_config.py 產生(tools/templates/probe.rules.yml.j2)— 請改範本後重跑 scripts/gen-config.ps1\n"
+            + env.get_template("probe.rules.yml.j2").render(
+                intervals=INTERVALS,
+                label={iv: ("" if iv == DEFAULT_INTERVAL else iv) for iv in INTERVALS},
+                win={iv: f"[{3 * INTERVAL_SECONDS[iv] + 1}s]" for iv in INTERVALS}))   # 3n+1 秒的 range selector
 
 
 def render_blackbox(cfg: dict, env: Environment) -> str:
@@ -241,6 +251,7 @@ def main() -> None:
     write_if_changed(ROOT / "alertmanager" / "alertmanager.yml", render_alertmanager(cfg, env), check_only)
     write_if_changed(ROOT / "blackbox" / "blackbox.yml", render_blackbox(cfg, env), check_only)
     write_if_changed(ROOT / "prometheus" / "prometheus.yml", render_prometheus(env), check_only)
+    write_if_changed(ROOT / "prometheus" / "rules" / "http.rules.yml", render_probe_rules(env), check_only)
     for c in cfg["clients"]:
         render_domain_targets(c, check_only)
     errors = lint_targets(cfg)

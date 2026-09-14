@@ -10,3 +10,4 @@
     env: prod
     module: http_2xx_html
     domain: yuzen.tw
+    interval: 5m

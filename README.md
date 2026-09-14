@@ -118,8 +118,8 @@ SLA 時間戳的意義(對應合約名詞):**回覆** = `ack`(確認收到並掌
 ```powershell
 .\scripts\test-alert.ps1 -Client wama
 ```
-1. 約 1 分鐘:Prometheus targets 出現 `alert-test` 目標(DOWN)。
-2. 約 3 分鐘:`HttpStatusError` firing → 內部 TG 收到;若 tier 非 basic,客戶 TG(+Email)也收到。
+1. 約 1 分鐘:Prometheus targets 出現 `alert-test` 目標(DOWN)。測試目標固定週期 1m。
+2. 約 3 分鐘(3n+1,週期 1m):`HttpStatusError` firing → 內部 TG 收到;若 tier 非 basic,客戶 TG(+Email)也收到。
 3. `.\scripts\inc.ps1 list -Client wama` 看到事件;`.\scripts\inc.ps1 ack <id>` → `show` 看 `ack_status: met`。
 4. `.\scripts\test-alert.ps1 -Client wama -Remove` → 1–2 分鐘後 RESOLVED,`resolved_at` 填入。
 
@@ -130,14 +130,16 @@ SLA 時間戳的意義(對應合約名詞):**回覆** = `ack`(確認收到並掌
 ## 五、告警規則一覽
 | 檔案 | 規則 | 嚴重度 |
 |---|---|---|
-| http.rules | HttpProbeDown(連線層)、HttpStatusError(4xx/5xx)、HttpContentMismatch、TlsCertExpiringCritical(<7d) | critical |
+| http.rules(由 gen-config 產生) | HttpProbeDown(連線層)、HttpStatusError(4xx/5xx)、HttpContentMismatch、TcpProbeDown、TlsCertExpiringCritical(<7d) | critical |
 | | HttpSlowResponse(>3s)、HttpSlowResponseColdStart(>10s)、TlsCertExpiringSoon(<14d) | warning |
-| dns.rules | DnsLookupFailed(1.1.1.1 與 8.8.8.8 都失敗) | critical |
+| dns.rules | DnsLookupFailed(1.1.1.1 與 8.8.8.8 都連續失敗) | critical |
 | icmp.rules | IcmpHostDown | critical |
 | domain.rules | DomainExpiringCritical(<14d)/ DomainExpiringSoon(<30d)/ DomainWhoisFailed | critical / warning / info |
 | node.rules | NodeDown、NodeDiskWillFillIn24h(critical);Disk>85%、Mem>90%、CPU>90%、ContainerRestarting(warning) | |
 | meta.rules | Watchdog(死人開關)、BlackboxExporterDown、IncidentLogDown、AlertmanagerNotificationsFailing | |
 | sli.rules | recording:`client:availability:ratio_{24h,7d,30d}`、`sli:probe_success:ratio_1h` | |
+
+**異常判定 3n+1**:n 為目標檢查週期秒數,`3n+1` 秒視窗內至少 3 個樣本且全部失敗才告警(用 `max_over_time`/`min_over_time` 加 `count_over_time >= 3`,不用 `for`,長週期不會因樣本過期而重置)。每種週期一組規則,以 `interval` label 對應。單次網路波動不會觸發;偵測延遲約為 3 個週期(1m → 約 3 分鐘,5m → 約 15 分鐘)。
 
 抑制:BlackboxExporterDown 抑全部探測;HttpProbeDown 抑同目標的慢/內容/狀態碼;DnsLookupFailed 抑同網域 HttpProbeDown;主機掛抑同客戶 VPS 服務;critical 抑同目標 warning。
 

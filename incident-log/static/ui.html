@@ -169,7 +169,7 @@ function renderDetail() {
     <h2>HTTP 目標(網站 / API)<span class="sp"></span><button id="btn-add-http">＋ 新增</button></h2>
     <table><thead><tr><th title="取消勾選 = 暫停:Prometheus 略過此目標,不探測、不告警,設定保留">啟用</th><th style="width:30%">URL</th><th>服務</th><th>檢查方式</th><th>週期</th><th title="Render free 冷啟動:timeout 45s、慢回應門檻放寬">冷啟動</th><th>狀態</th><th>HTTP</th><th>回應</th><th>憑證</th><th>告警</th><th></th></tr></thead>
     <tbody id="tb-http">${DATA.http.map(httpRow).join('')}</tbody></table>
-    <p class="muted">檢查方式:http_2xx 一般;http_2xx_html 檢查完整 HTML 與錯誤字串;http_json_ok 檢查 status ok;http_2xx_slow 冷啟動。週期預設 1m;30s 的逾時只有 25 秒,不要搭配冷啟動。告警的 for 時間(2 分鐘)不變,週期越長偵測越慢。</p>
+    <p class="muted">檢查方式:http_2xx 一般;http_2xx_html 檢查完整 HTML 與錯誤字串;http_json_ok 檢查 status ok;http_2xx_slow 冷啟動。週期預設 1m;30s 的逾時只有 25 秒,不要搭配冷啟動。異常判定採 3n+1:週期 n 秒,連續 3 次檢查失敗(3n+1 秒視窗)才告警,單次網路波動不會觸發;週期越長偵測越慢(1m 約 3 分鐘、5m 約 15 分鐘)。</p>
     <div class="row" style="justify-content:flex-end"><button class="primary" id="btn-save-http">儲存並套用</button></div>
   </div>
 

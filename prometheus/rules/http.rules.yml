@@ -1,58 +1,357 @@
+# 本檔由 tools/gen_config.py 產生(tools/templates/probe.rules.yml.j2)— 請改範本後重跑 scripts/gen-config.ps1
+# 判定原則(3n+1):n = 目標的檢查週期秒數。視窗 3n+1 秒內「至少 3 個樣本且全部失敗」才判定異常,
+# 單次網路波動不會觸發。每種週期一組規則,以 interval label 對應(預設 1m 的目標沒有 interval label)。
 groups:
-  - name: http_probes
+  - name: http_probes_30s
     rules:
-      # 連線層失敗:DNS / TCP / TLS / timeout(沒有拿到 HTTP 狀態碼)
+      # 連線層失敗:DNS / TCP / TLS / timeout(沒有 HTTP 狀態碼)
       - alert: HttpProbeDown
         expr: |
-          probe_success{job="blackbox-http"} == 0
-          unless on(instance, job) probe_http_status_code{job="blackbox-http"} >= 400
-        for: 2m
+          (max_over_time(probe_success{job="blackbox-http", interval="30s"}[91s]) == 0
+            and count_over_time(probe_success{job="blackbox-http", interval="30s"}[91s]) >= 3)
+          unless on(instance, job) min_over_time(probe_http_status_code{job="blackbox-http", interval="30s"}[91s]) >= 400
         labels:
           severity: critical
         annotations:
           summary: "[{{ $labels.project }}/{{ $labels.service }}] 無法連線 ({{ $labels.env }})"
-          description: "{{ $labels.instance }} 連續探測失敗 ≥ 2 分鐘(連線層:DNS/TCP/TLS/逾時)"
+          description: "{{ $labels.instance }} 連續 3 次檢查失敗(週期 30s,連線層:DNS/TCP/TLS/逾時)"
 
-      # 應用層失敗:連得上但回 4xx/5xx
+      # 應用層失敗:連得上但連續 3 次回 4xx/5xx
       - alert: HttpStatusError
-        expr: probe_http_status_code{job="blackbox-http"} >= 400
-        for: 2m
+        expr: |
+          min_over_time(probe_http_status_code{job="blackbox-http", interval="30s"}[91s]) >= 400
+            and count_over_time(probe_http_status_code{job="blackbox-http", interval="30s"}[91s]) >= 3
         labels:
           severity: critical
         annotations:
           summary: "[{{ $labels.project }}/{{ $labels.service }}] HTTP {{ $value }} 錯誤 ({{ $labels.env }})"
-          description: "{{ $labels.instance }} 持續回傳 HTTP {{ $value }} ≥ 2 分鐘"
+          description: "{{ $labels.instance }} 連續 3 次檢查回傳 HTTP {{ $value }}(週期 30s)"
 
-      # 內容斷言失敗(http_2xx_html / http_json_ok 的 regexp 檢查)
+      # 內容斷言連續 3 次失敗
       - alert: HttpContentMismatch
-        expr: probe_failed_due_to_regex{job="blackbox-http"} == 1
-        for: 3m
+        expr: |
+          min_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="30s"}[91s]) == 1
+            and count_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="30s"}[91s]) >= 3
         labels:
           severity: critical
         annotations:
           summary: "[{{ $labels.project }}/{{ $labels.service }}] 頁面內容異常 ({{ $labels.env }})"
-          description: "{{ $labels.instance }} 回應內容不符預期(可能白畫面 / 錯誤頁 / 資料庫連線失敗)"
+          description: "{{ $labels.instance }} 連續 3 次回應內容不符預期(可能白畫面 / 錯誤頁 / 資料庫連線失敗)"
 
+      # 回應緩慢:連續 3 次都超過門檻
       - alert: HttpSlowResponse
-        expr: probe_duration_seconds{job="blackbox-http", cold_start!="true"} > 3
-        for: 5m
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="30s", cold_start!="true"}[91s]) > 3
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="30s", cold_start!="true"}[91s]) >= 3
         labels:
           severity: warning
         annotations:
           summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>3s)"
-          description: "{{ $labels.instance }} 持續 5 分鐘回應 > 3 秒,目前 {{ $value | humanizeDuration }}"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 3 秒,最快 {{ $value | humanizeDuration }}"
 
       - alert: HttpSlowResponseColdStart
-        expr: probe_duration_seconds{job="blackbox-http", cold_start="true"} > 10
-        for: 10m
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="30s", cold_start="true"}[91s]) > 10
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="30s", cold_start="true"}[91s]) >= 3
         labels:
           severity: warning
         annotations:
           summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>10s,冷啟動目標)"
-          description: "{{ $labels.instance }} 持續 10 分鐘回應 > 10 秒,目前 {{ $value | humanizeDuration }}"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 10 秒,最快 {{ $value | humanizeDuration }}"
 
+  - name: tcp_probes_30s
+    rules:
+      - alert: TcpProbeDown
+        expr: |
+          max_over_time(probe_success{job="blackbox-tcp", interval="30s"}[91s]) == 0
+            and count_over_time(probe_success{job="blackbox-tcp", interval="30s"}[91s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 服務埠無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次 TCP 連線失敗(週期 30s)"
+
+  - name: http_probes_1m
+    rules:
+      # 連線層失敗:DNS / TCP / TLS / timeout(沒有 HTTP 狀態碼)
+      - alert: HttpProbeDown
+        expr: |
+          (max_over_time(probe_success{job="blackbox-http", interval=""}[181s]) == 0
+            and count_over_time(probe_success{job="blackbox-http", interval=""}[181s]) >= 3)
+          unless on(instance, job) min_over_time(probe_http_status_code{job="blackbox-http", interval=""}[181s]) >= 400
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查失敗(週期 1m,連線層:DNS/TCP/TLS/逾時)"
+
+      # 應用層失敗:連得上但連續 3 次回 4xx/5xx
+      - alert: HttpStatusError
+        expr: |
+          min_over_time(probe_http_status_code{job="blackbox-http", interval=""}[181s]) >= 400
+            and count_over_time(probe_http_status_code{job="blackbox-http", interval=""}[181s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] HTTP {{ $value }} 錯誤 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查回傳 HTTP {{ $value }}(週期 1m)"
+
+      # 內容斷言連續 3 次失敗
+      - alert: HttpContentMismatch
+        expr: |
+          min_over_time(probe_failed_due_to_regex{job="blackbox-http", interval=""}[181s]) == 1
+            and count_over_time(probe_failed_due_to_regex{job="blackbox-http", interval=""}[181s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 頁面內容異常 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次回應內容不符預期(可能白畫面 / 錯誤頁 / 資料庫連線失敗)"
+
+      # 回應緩慢:連續 3 次都超過門檻
+      - alert: HttpSlowResponse
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="", cold_start!="true"}[181s]) > 3
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="", cold_start!="true"}[181s]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>3s)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 3 秒,最快 {{ $value | humanizeDuration }}"
+
+      - alert: HttpSlowResponseColdStart
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="", cold_start="true"}[181s]) > 10
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="", cold_start="true"}[181s]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>10s,冷啟動目標)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 10 秒,最快 {{ $value | humanizeDuration }}"
+
+  - name: tcp_probes_1m
+    rules:
+      - alert: TcpProbeDown
+        expr: |
+          max_over_time(probe_success{job="blackbox-tcp", interval=""}[181s]) == 0
+            and count_over_time(probe_success{job="blackbox-tcp", interval=""}[181s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 服務埠無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次 TCP 連線失敗(週期 1m)"
+
+  - name: http_probes_2m
+    rules:
+      # 連線層失敗:DNS / TCP / TLS / timeout(沒有 HTTP 狀態碼)
+      - alert: HttpProbeDown
+        expr: |
+          (max_over_time(probe_success{job="blackbox-http", interval="2m"}[361s]) == 0
+            and count_over_time(probe_success{job="blackbox-http", interval="2m"}[361s]) >= 3)
+          unless on(instance, job) min_over_time(probe_http_status_code{job="blackbox-http", interval="2m"}[361s]) >= 400
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查失敗(週期 2m,連線層:DNS/TCP/TLS/逾時)"
+
+      # 應用層失敗:連得上但連續 3 次回 4xx/5xx
+      - alert: HttpStatusError
+        expr: |
+          min_over_time(probe_http_status_code{job="blackbox-http", interval="2m"}[361s]) >= 400
+            and count_over_time(probe_http_status_code{job="blackbox-http", interval="2m"}[361s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] HTTP {{ $value }} 錯誤 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查回傳 HTTP {{ $value }}(週期 2m)"
+
+      # 內容斷言連續 3 次失敗
+      - alert: HttpContentMismatch
+        expr: |
+          min_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="2m"}[361s]) == 1
+            and count_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="2m"}[361s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 頁面內容異常 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次回應內容不符預期(可能白畫面 / 錯誤頁 / 資料庫連線失敗)"
+
+      # 回應緩慢:連續 3 次都超過門檻
+      - alert: HttpSlowResponse
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="2m", cold_start!="true"}[361s]) > 3
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="2m", cold_start!="true"}[361s]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>3s)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 3 秒,最快 {{ $value | humanizeDuration }}"
+
+      - alert: HttpSlowResponseColdStart
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="2m", cold_start="true"}[361s]) > 10
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="2m", cold_start="true"}[361s]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>10s,冷啟動目標)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 10 秒,最快 {{ $value | humanizeDuration }}"
+
+  - name: tcp_probes_2m
+    rules:
+      - alert: TcpProbeDown
+        expr: |
+          max_over_time(probe_success{job="blackbox-tcp", interval="2m"}[361s]) == 0
+            and count_over_time(probe_success{job="blackbox-tcp", interval="2m"}[361s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 服務埠無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次 TCP 連線失敗(週期 2m)"
+
+  - name: http_probes_5m
+    rules:
+      # 連線層失敗:DNS / TCP / TLS / timeout(沒有 HTTP 狀態碼)
+      - alert: HttpProbeDown
+        expr: |
+          (max_over_time(probe_success{job="blackbox-http", interval="5m"}[901s]) == 0
+            and count_over_time(probe_success{job="blackbox-http", interval="5m"}[901s]) >= 3)
+          unless on(instance, job) min_over_time(probe_http_status_code{job="blackbox-http", interval="5m"}[901s]) >= 400
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查失敗(週期 5m,連線層:DNS/TCP/TLS/逾時)"
+
+      # 應用層失敗:連得上但連續 3 次回 4xx/5xx
+      - alert: HttpStatusError
+        expr: |
+          min_over_time(probe_http_status_code{job="blackbox-http", interval="5m"}[901s]) >= 400
+            and count_over_time(probe_http_status_code{job="blackbox-http", interval="5m"}[901s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] HTTP {{ $value }} 錯誤 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查回傳 HTTP {{ $value }}(週期 5m)"
+
+      # 內容斷言連續 3 次失敗
+      - alert: HttpContentMismatch
+        expr: |
+          min_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="5m"}[901s]) == 1
+            and count_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="5m"}[901s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 頁面內容異常 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次回應內容不符預期(可能白畫面 / 錯誤頁 / 資料庫連線失敗)"
+
+      # 回應緩慢:連續 3 次都超過門檻
+      - alert: HttpSlowResponse
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="5m", cold_start!="true"}[901s]) > 3
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="5m", cold_start!="true"}[901s]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>3s)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 3 秒,最快 {{ $value | humanizeDuration }}"
+
+      - alert: HttpSlowResponseColdStart
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="5m", cold_start="true"}[901s]) > 10
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="5m", cold_start="true"}[901s]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>10s,冷啟動目標)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 10 秒,最快 {{ $value | humanizeDuration }}"
+
+  - name: tcp_probes_5m
+    rules:
+      - alert: TcpProbeDown
+        expr: |
+          max_over_time(probe_success{job="blackbox-tcp", interval="5m"}[901s]) == 0
+            and count_over_time(probe_success{job="blackbox-tcp", interval="5m"}[901s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 服務埠無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次 TCP 連線失敗(週期 5m)"
+
+  - name: http_probes_15m
+    rules:
+      # 連線層失敗:DNS / TCP / TLS / timeout(沒有 HTTP 狀態碼)
+      - alert: HttpProbeDown
+        expr: |
+          (max_over_time(probe_success{job="blackbox-http", interval="15m"}[2701s]) == 0
+            and count_over_time(probe_success{job="blackbox-http", interval="15m"}[2701s]) >= 3)
+          unless on(instance, job) min_over_time(probe_http_status_code{job="blackbox-http", interval="15m"}[2701s]) >= 400
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查失敗(週期 15m,連線層:DNS/TCP/TLS/逾時)"
+
+      # 應用層失敗:連得上但連續 3 次回 4xx/5xx
+      - alert: HttpStatusError
+        expr: |
+          min_over_time(probe_http_status_code{job="blackbox-http", interval="15m"}[2701s]) >= 400
+            and count_over_time(probe_http_status_code{job="blackbox-http", interval="15m"}[2701s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] HTTP {{ $value }} 錯誤 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查回傳 HTTP {{ $value }}(週期 15m)"
+
+      # 內容斷言連續 3 次失敗
+      - alert: HttpContentMismatch
+        expr: |
+          min_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="15m"}[2701s]) == 1
+            and count_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="15m"}[2701s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 頁面內容異常 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次回應內容不符預期(可能白畫面 / 錯誤頁 / 資料庫連線失敗)"
+
+      # 回應緩慢:連續 3 次都超過門檻
+      - alert: HttpSlowResponse
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="15m", cold_start!="true"}[2701s]) > 3
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="15m", cold_start!="true"}[2701s]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>3s)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 3 秒,最快 {{ $value | humanizeDuration }}"
+
+      - alert: HttpSlowResponseColdStart
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="15m", cold_start="true"}[2701s]) > 10
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="15m", cold_start="true"}[2701s]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>10s,冷啟動目標)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 10 秒,最快 {{ $value | humanizeDuration }}"
+
+  - name: tcp_probes_15m
+    rules:
+      - alert: TcpProbeDown
+        expr: |
+          max_over_time(probe_success{job="blackbox-tcp", interval="15m"}[2701s]) == 0
+            and count_over_time(probe_success{job="blackbox-tcp", interval="15m"}[2701s]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 服務埠無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次 TCP 連線失敗(週期 15m)"
+
+  # ---- 與週期無關(值本身不會抖動) ----
+  - name: tls_cert
+    rules:
       - alert: TlsCertExpiringSoon
-        expr: (probe_ssl_earliest_cert_expiry{job="blackbox-http"} - time()) / 86400 < 14
+        expr: (last_over_time(probe_ssl_earliest_cert_expiry{job="blackbox-http"}[1h]) - time()) / 86400 < 14
         for: 1h
         labels:
           severity: warning
@@ -61,7 +360,7 @@ groups:
           description: "{{ $labels.instance }} 請確認自動續期狀態"
 
       - alert: TlsCertExpiringCritical
-        expr: (probe_ssl_earliest_cert_expiry{job="blackbox-http"} - time()) / 86400 < 7
+        expr: (last_over_time(probe_ssl_earliest_cert_expiry{job="blackbox-http"}[1h]) - time()) / 86400 < 7
         for: 1h
         labels:
           severity: critical

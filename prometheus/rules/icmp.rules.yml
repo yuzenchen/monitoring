@@ -1,11 +1,13 @@
 groups:
   - name: icmp_probes
     rules:
+      # 3n+1(週期 1m → 181s):連續 3 次 ping 失敗
       - alert: IcmpHostDown
-        expr: probe_success{job="blackbox-icmp"} == 0
-        for: 3m
+        expr: |
+          max_over_time(probe_success{job="blackbox-icmp"}[181s]) == 0
+            and count_over_time(probe_success{job="blackbox-icmp"}[181s]) >= 3
         labels:
           severity: critical
         annotations:
           summary: "[{{ $labels.project }}] 主機 {{ $labels.instance }} ping 不通"
-          description: "ICMP 連續失敗 ≥ 3 分鐘,主機可能當機或網路中斷"
+          description: "ICMP 連續 3 次失敗,主機可能當機或網路中斷"

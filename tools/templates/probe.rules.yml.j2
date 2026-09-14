@@ -1,0 +1,94 @@
+# 判定原則(3n+1):n = 目標的檢查週期秒數。視窗 3n+1 秒內「至少 3 個樣本且全部失敗」才判定異常,
+# 單次網路波動不會觸發。每種週期一組規則,以 interval label 對應(預設 1m 的目標沒有 interval label)。
+groups:
+[% for iv in intervals %]
+  - name: http_probes_[[ iv ]]
+    rules:
+      # 連線層失敗:DNS / TCP / TLS / timeout(沒有 HTTP 狀態碼)
+      - alert: HttpProbeDown
+        expr: |
+          (max_over_time(probe_success{job="blackbox-http", interval="[[ label[iv] ]]"}[[ win[iv] ]]) == 0
+            and count_over_time(probe_success{job="blackbox-http", interval="[[ label[iv] ]]"}[[ win[iv] ]]) >= 3)
+          unless on(instance, job) min_over_time(probe_http_status_code{job="blackbox-http", interval="[[ label[iv] ]]"}[[ win[iv] ]]) >= 400
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查失敗(週期 [[ iv ]],連線層:DNS/TCP/TLS/逾時)"
+
+      # 應用層失敗:連得上但連續 3 次回 4xx/5xx
+      - alert: HttpStatusError
+        expr: |
+          min_over_time(probe_http_status_code{job="blackbox-http", interval="[[ label[iv] ]]"}[[ win[iv] ]]) >= 400
+            and count_over_time(probe_http_status_code{job="blackbox-http", interval="[[ label[iv] ]]"}[[ win[iv] ]]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] HTTP {{ $value }} 錯誤 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次檢查回傳 HTTP {{ $value }}(週期 [[ iv ]])"
+
+      # 內容斷言連續 3 次失敗
+      - alert: HttpContentMismatch
+        expr: |
+          min_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="[[ label[iv] ]]"}[[ win[iv] ]]) == 1
+            and count_over_time(probe_failed_due_to_regex{job="blackbox-http", interval="[[ label[iv] ]]"}[[ win[iv] ]]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 頁面內容異常 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次回應內容不符預期(可能白畫面 / 錯誤頁 / 資料庫連線失敗)"
+
+      # 回應緩慢:連續 3 次都超過門檻
+      - alert: HttpSlowResponse
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="[[ label[iv] ]]", cold_start!="true"}[[ win[iv] ]]) > 3
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="[[ label[iv] ]]", cold_start!="true"}[[ win[iv] ]]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>3s)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 3 秒,最快 {{ $value | humanizeDuration }}"
+
+      - alert: HttpSlowResponseColdStart
+        expr: |
+          min_over_time(probe_duration_seconds{job="blackbox-http", interval="[[ label[iv] ]]", cold_start="true"}[[ win[iv] ]]) > 10
+            and count_over_time(probe_duration_seconds{job="blackbox-http", interval="[[ label[iv] ]]", cold_start="true"}[[ win[iv] ]]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>10s,冷啟動目標)"
+          description: "{{ $labels.instance }} 連續 3 次回應 > 10 秒,最快 {{ $value | humanizeDuration }}"
+
+  - name: tcp_probes_[[ iv ]]
+    rules:
+      - alert: TcpProbeDown
+        expr: |
+          max_over_time(probe_success{job="blackbox-tcp", interval="[[ label[iv] ]]"}[[ win[iv] ]]) == 0
+            and count_over_time(probe_success{job="blackbox-tcp", interval="[[ label[iv] ]]"}[[ win[iv] ]]) >= 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 服務埠無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續 3 次 TCP 連線失敗(週期 [[ iv ]])"
+
+[% endfor %]
+  # ---- 與週期無關(值本身不會抖動) ----
+  - name: tls_cert
+    rules:
+      - alert: TlsCertExpiringSoon
+        expr: (last_over_time(probe_ssl_earliest_cert_expiry{job="blackbox-http"}[1h]) - time()) / 86400 < 14
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] TLS 憑證 {{ $value | printf \"%.0f\" }} 天後到期"
+          description: "{{ $labels.instance }} 請確認自動續期狀態"
+
+      - alert: TlsCertExpiringCritical
+        expr: (last_over_time(probe_ssl_earliest_cert_expiry{job="blackbox-http"}[1h]) - time()) / 86400 < 7
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] TLS 憑證 {{ $value | printf \"%.0f\" }} 天內到期"
+          description: "{{ $labels.instance }} 需立即處理續期"
