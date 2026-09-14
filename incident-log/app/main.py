@@ -7,18 +7,31 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from pathlib import Path
+
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import db, notify, prom, report, sla
 from .config import TZ, read_secret, registry
 
-app = FastAPI(title="incident-log", version="0.1.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="incident-log", version="0.2.0", docs_url=None, redoc_url=None)
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
 @app.on_event("startup")
 def _startup() -> None:
     db.init()
+    from .manage import router as manage_router
+    app.include_router(manage_router)
+
+
+@app.get("/ui", include_in_schema=False)
+@app.get("/", include_in_schema=False)
+def ui_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "ui.html")
 
 
 def auth(authorization: Optional[str] = Header(default=None)) -> None:

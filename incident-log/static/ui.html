@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>監控目標管理</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#e3e6ea;--text:#1f2328;--muted:#6b7280;--accent:#2563eb;--ok:#15803d;--bad:#b91c1c;--warn:#b45309;--chip:#eef2ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:10px 18px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:16px;margin:0 12px 0 0}header .sp{flex:1}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--text)}
+input[type=checkbox]{width:16px;height:16px}
+button{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;color:var(--text)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{color:var(--bad)}button:disabled{opacity:.5;cursor:default}
+main{display:grid;grid-template-columns:260px 1fr;gap:16px;padding:16px 18px;max-width:1500px}
+aside .card{padding:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}.card h2 .sp{flex:1}
+.client{padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.client:hover{background:#f1f3f6}.client.active{background:var(--chip)}
+.client small{color:var(--muted);display:block}
+.badge{font-size:11px;padding:1px 7px;border-radius:10px;background:#eef;color:#334}.badge.agent{background:#fde68a;color:#78350f}.badge.advanced{background:#bfdbfe;color:#1e3a8a}.badge.basic{background:#e5e7eb;color:#374151}
+table{width:100%;border-collapse:collapse}th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{font-weight:600;color:var(--muted);font-size:12px;white-space:nowrap}
+td input[type=text],td select{width:100%}
+.st{display:inline-block;min-width:44px;text-align:center;padding:1px 6px;border-radius:6px;font-size:12px;font-weight:600}
+.st.ok{background:#dcfce7;color:var(--ok)}.st.bad{background:#fee2e2;color:var(--bad)}.st.warn{background:#fef3c7;color:var(--warn)}.st.na{background:#f1f3f6;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 16px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}label.f input,label.f select,label.f textarea{font-size:14px;color:var(--text)}
+.muted{color:var(--muted);font-size:12px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#log{white-space:pre-wrap;font:12px/1.4 ui-monospace,Consolas,monospace;background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;max-height:260px;overflow:auto;display:none}
+#toast{position:fixed;right:18px;bottom:18px;background:#111827;color:#fff;padding:10px 14px;border-radius:8px;display:none;max-width:420px;z-index:9}
+dialog{border:1px solid var(--line);border-radius:12px;padding:18px;width:520px;max-width:95vw}dialog::backdrop{background:rgba(0,0,0,.3)}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>監控目標管理</h1>
+  <span class="muted" id="hdr-status">未連線</span>
+  <span class="sp"></span>
+  <input type="password" id="token" placeholder="incident-log token(貼一次即可)" style="width:280px">
+  <button id="btn-connect">連線</button>
+  <button id="btn-settings">系統設定</button>
+  <button class="primary" id="btn-apply" title="重新產生 Alertmanager / Blackbox / targets 並熱重載">套用變更</button>
+</header>
+
+<main>
+  <aside>
+    <div class="card">
+      <h2>客戶 <span class="sp"></span><button id="btn-new">＋ 新增</button></h2>
+      <div id="clients"></div>
+    </div>
+    <div class="card muted" id="secrets-card"></div>
+  </aside>
+
+  <section id="detail"><div class="card empty">請先連線,並從左側選擇客戶</div></section>
+</main>
+
+<div id="log"></div>
+<div id="toast"></div>
+
+<dialog id="dlg-client">
+  <form method="dialog" id="form-client">
+    <h3 id="dlg-client-title" style="margin-top:0">新增客戶</h3>
+    <div class="grid2">
+      <label class="f">代號 slug(小寫英數,不可改)<input name="slug" required pattern="^[a-z][a-z0-9-]{1,30}$"></label>
+      <label class="f">名稱<input name="name" required></label>
+      <label class="f">project label(預設 = slug)<input name="project"></label>
+      <label class="f">服務等級<select name="tier"><option value="basic">基本維運</option><option value="advanced" selected>進階維運(SLA)</option><option value="agent">代理人維運</option></select></label>
+      <label class="f">主機型態<select name="hosting"><option value="paas">PaaS(Render / GitHub Pages)</option><option value="vps">VPS(可裝 exporter)</option><option value="shared">虛擬主機 / WordPress</option></select></label>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button value="cancel">取消</button><button class="primary" value="ok">建立</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-settings">
+  <form method="dialog" id="form-settings">
+    <h3 style="margin-top:0">系統設定</h3>
+    <h4>內部值班通知</h4>
+    <div class="grid2">
+      <label class="f">Telegram chat_id<input name="internal_telegram_chat_id" type="number"></label>
+      <label class="f">Email(逗號分隔)<input name="internal_emails"></label>
+    </div>
+    <h4>寄件 SMTP(Gmail)</h4>
+    <div class="grid2">
+      <label class="f">SMTP 主機:埠<input name="smtp_smarthost"></label>
+      <label class="f">寄件帳號(Gmail)<input name="smtp_username" placeholder="you@gmail.com"></label>
+      <label class="f">寄件者顯示<input name="smtp_from"></label>
+    </div>
+    <p class="muted">密碼與 token 不在此輸入,請在主機執行 <code>scripts\set-secret.ps1 smtp_password</code> / <code>telegram_token</code>。</p>
+    <div class="row" style="justify-content:flex-end"><button value="cancel">取消</button><button class="primary" value="ok">儲存</button></div>
+  </form>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+let TOKEN = localStorage.getItem('il_token') || '';
+let OPTS = {tiers:[], hostings:[], http_modules:[]};
+let CUR = null;      // 目前客戶 slug
+let DATA = null;     // /manage/clients/{slug} 回傳
+let STATUS = {};
+
+$('#token').value = TOKEN;
+const toast = (m, ms=3500) => { const t=$('#toast'); t.textContent=m; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', ms); };
+async function api(method, path, body) {
+  const r = await fetch(path, {method, headers:{'Authorization':'Bearer '+TOKEN, 'Content-Type':'application/json'}, body: body?JSON.stringify(body):undefined});
+  const text = await r.text(); let j; try { j = JSON.parse(text); } catch { j = {detail:text}; }
+  if (!r.ok) throw new Error((j.detail && (typeof j.detail==='string'? j.detail : JSON.stringify(j.detail))) || r.status);
+  return j;
+}
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tierName = t => ({basic:'基本',advanced:'進階',agent:'代理人'})[t] || t;
+
+async function connect() {
+  TOKEN = $('#token').value.trim(); localStorage.setItem('il_token', TOKEN);
+  try {
+    const ov = await api('GET', '/manage/overview');
+    OPTS = ov.options; $('#hdr-status').textContent = `已連線 · ${ov.clients.length} 個客戶`;
+    renderClients(ov.clients);
+    $('#secrets-card').innerHTML = `<b>Secrets 狀態</b><br>Telegram token:${ov.secrets.telegram_token?'✅':'❌ 未設定'}<br>SMTP 密碼:${ov.secrets.smtp_password?'✅':'❌ 未設定(Email 停用)'}<br>LINE token:${ov.secrets.line_channel_token?'✅':'— Phase 2'}`;
+    if (CUR) loadClient(CUR); else if (ov.clients[0]) loadClient(ov.clients[0].slug);
+  } catch (e) { $('#hdr-status').textContent = '連線失敗:' + e.message; toast('連線失敗:' + e.message); }
+}
+function renderClients(list) {
+  $('#clients').innerHTML = list.map(c => `<div class="client ${c.slug===CUR?'active':''}" data-slug="${esc(c.slug)}">
+    <div><b>${esc(c.name)}</b><small>${esc(c.slug)} · HTTP ${c.counts.http} / TCP ${c.counts.tcp} / 網域 ${c.counts.domains}</small></div>
+    <span class="badge ${esc(c.tier)}">${tierName(c.tier)}</span></div>`).join('') || '<div class="muted">尚無客戶</div>';
+  document.querySelectorAll('.client').forEach(el => el.onclick = () => loadClient(el.dataset.slug));
+}
+async function loadClient(slug) {
+  CUR = slug; document.querySelectorAll('.client').forEach(el => el.classList.toggle('active', el.dataset.slug===slug));
+  try { DATA = await api('GET', `/manage/clients/${slug}`); } catch (e) { toast(e.message); return; }
+  renderDetail(); refreshStatus();
+}
+async function refreshStatus() {
+  if (!CUR) return;
+  try { STATUS = await api('GET', `/manage/clients/${CUR}/status`); } catch { STATUS = {}; }
+  paintStatus();
+}
+const stUp = v => v===undefined ? '<span class="st na">尚無資料</span>' : (v ? '<span class="st ok">UP</span>' : '<span class="st bad">DOWN</span>');
+const stDays = d => d===undefined ? '<span class="st na">—</span>' : `<span class="st ${d<14?'bad':d<30?'warn':'ok'}">${d} 天</span>`;
+
+function renderDetail() {
+  const c = DATA.client, ch = c.channels;
+  const modOpts = m => OPTS.http_modules.map(x => `<option ${x===m?'selected':''}>${x}</option>`).join('');
+  $('#detail').innerHTML = `
+  <div class="card">
+    <h2>${esc(c.name)} <span class="badge ${esc(c.tier)}">${tierName(c.tier)}</span><span class="muted">${esc(c.slug)}</span><span class="sp"></span>
+      <button id="btn-del-client" class="danger">刪除客戶</button></h2>
+    <div class="grid2">
+      <label class="f">名稱<input id="c-name" value="${esc(c.name)}"></label>
+      <label class="f">project label<input id="c-project" value="${esc(c.project)}"></label>
+      <label class="f">服務等級(決定通知路由與 SLA)<select id="c-tier">${OPTS.tiers.map(t=>`<option value="${t}" ${t===c.tier?'selected':''}>${tierName(t)}</option>`).join('')}</select></label>
+      <label class="f">主機型態<select id="c-hosting">${OPTS.hostings.map(h=>`<option ${h===c.hosting?'selected':''}>${h}</option>`).join('')}</select></label>
+      <label class="f" style="grid-column:1/-1">備註<input id="c-notes" value="${esc(c.notes)}"></label>
+    </div>
+    <h3 style="font-size:14px;margin:14px 0 6px">客戶溝通設定</h3>
+    <div class="grid2">
+      <label class="f">Telegram 群組 / 對話 chat_id<div class="row"><input id="c-tg" type="number" value="${ch.telegram_chat_id ?? ''}" style="flex:1"><button data-test="telegram">測試</button></div></label>
+      <label class="f">Email(逗號分隔,多位皆會收到)<div class="row"><input id="c-emails" value="${esc(ch.emails.join(', '))}" style="flex:1"><button data-test="email">測試</button></div></label>
+      <label class="f">LINE 群組 / 使用者 ID(Phase 2)<div class="row"><input id="c-line" value="${esc(ch.line_id ?? '')}" placeholder="Cxxxxxxxx" style="flex:1"><button data-test="line">測試</button></div></label>
+    </div>
+    <p class="muted">${c.tier==='basic' ? '基本維運:不主動通知客戶,以上管道僅用於月報寄送。' : '進階 / 代理人:critical 告警會同時送 Telegram 與 Email;憑證與網域到期預告只送 Email。'}</p>
+    <div class="row" style="justify-content:flex-end"><button class="primary" id="btn-save-client">儲存並套用</button></div>
+  </div>
+
+  <div class="card">
+    <h2>HTTP 目標(網站 / API)<span class="sp"></span><button id="btn-add-http">＋ 新增</button></h2>
+    <table><thead><tr><th style="width:34%">URL</th><th>服務</th><th>檢查方式</th><th title="Render free 冷啟動:timeout 45s、慢回應門檻放寬">冷啟動</th><th>狀態</th><th>HTTP</th><th>回應</th><th>憑證</th><th>告警</th><th></th></tr></thead>
+    <tbody id="tb-http">${DATA.http.map(httpRow).join('')}</tbody></table>
+    <p class="muted">檢查方式:http_2xx 一般;http_2xx_html 檢查完整 HTML 與錯誤字串;http_json_ok 檢查 status ok;http_2xx_slow 冷啟動。</p>
+    <div class="row" style="justify-content:flex-end"><button class="primary" id="btn-save-http">儲存並套用</button></div>
+  </div>
+
+  <div class="card">
+    <h2>TCP 服務埠<span class="sp"></span><button id="btn-add-tcp">＋ 新增</button></h2>
+    <table><thead><tr><th style="width:40%">host:port</th><th>服務</th><th>狀態</th><th></th></tr></thead>
+    <tbody id="tb-tcp">${DATA.tcp.map(tcpRow).join('')}</tbody></table>
+    <div class="row" style="justify-content:flex-end"><button class="primary" id="btn-save-tcp">儲存並套用</button></div>
+  </div>
+
+  <div class="card">
+    <h2>網域(DNS 解析 / 註冊到期)<span class="sp"></span><button id="btn-add-dom">＋ 新增</button></h2>
+    <table><thead><tr><th style="width:30%">網域</th><th>DNS 解析</th><th>註冊到期</th><th>預期 A 記錄(選填,逗號)</th><th>1.1.1.1</th><th>8.8.8.8</th><th>到期</th><th></th></tr></thead>
+    <tbody id="tb-dom">${DATA.domains.map(domRow).join('')}</tbody></table>
+    <p class="muted">DNS 由兩個公共 resolver 各查一次,兩者都失敗才告警。註冊到期以 whois 每 12 小時查一次;PaaS 子網域(onrender.com、github.io)請關閉到期檢查。</p>
+    <div class="row" style="justify-content:flex-end"><button class="primary" id="btn-save-dom">儲存並套用</button></div>
+  </div>`;
+
+  $('#btn-add-http').onclick = () => $('#tb-http').insertAdjacentHTML('beforeend', httpRow({url:'https://', service:'web', module:'http_2xx_html', cold_start:false}));
+  $('#btn-add-tcp').onclick = () => $('#tb-tcp').insertAdjacentHTML('beforeend', tcpRow({address:'', service:'tcp'}));
+  $('#btn-add-dom').onclick = () => $('#tb-dom').insertAdjacentHTML('beforeend', domRow({name:'', check_dns:true, check_whois:true, expect:[]}));
+  $('#detail').addEventListener('click', e => { if (e.target.matches('[data-del]')) e.target.closest('tr').remove(); });
+  $('#btn-save-client').onclick = saveClient;
+  $('#btn-save-http').onclick = () => saveList('http', '#tb-http', tr => ({url: tr.querySelector('[name=url]').value, service: tr.querySelector('[name=service]').value, module: tr.querySelector('[name=module]').value, cold_start: tr.querySelector('[name=cold]').checked}));
+  $('#btn-save-tcp').onclick = () => saveList('tcp', '#tb-tcp', tr => ({address: tr.querySelector('[name=address]').value, service: tr.querySelector('[name=service]').value}));
+  $('#btn-save-dom').onclick = () => saveList('domains', '#tb-dom', tr => ({name: tr.querySelector('[name=name]').value, check_dns: tr.querySelector('[name=dns]').checked, check_whois: tr.querySelector('[name=whois]').checked, expect: tr.querySelector('[name=expect]').value.split(',').map(s=>s.trim()).filter(Boolean)}));
+  $('#btn-del-client').onclick = async () => { if (!confirm(`確定刪除客戶 ${c.name}(${c.slug})與其所有監控目標?`)) return; await run(async () => { await api('DELETE', `/manage/clients/${c.slug}`); CUR=null; $('#detail').innerHTML='<div class="card empty">已刪除,請套用變更</div>'; await connect(); }); };
+  document.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
+    b.disabled = true; try { await saveClient(false); const r = await api('POST', `/manage/clients/${c.slug}/test-notify?channel=${b.dataset.test}`); toast(r.ok ? `${b.dataset.test} 測試訊息已送出` : `${b.dataset.test} 失敗:${r.error}`, 6000); } catch (e) { toast(e.message); } b.disabled = false; });
+}
+function httpRow(t) { const modOpts = OPTS.http_modules.map(x => `<option ${x===t.module?'selected':''}>${x}</option>`).join('');
+  return `<tr data-inst="${esc(t.url)}"><td><input type="text" name="url" value="${esc(t.url)}"></td><td><input type="text" name="service" value="${esc(t.service)}" style="width:90px"></td>
+  <td><select name="module">${modOpts}</select></td><td style="text-align:center"><input type="checkbox" name="cold" ${t.cold_start?'checked':''}></td>
+  <td class="s-up">—</td><td class="s-code">—</td><td class="s-sec">—</td><td class="s-cert">—</td><td class="s-alert">—</td><td><button data-del class="danger">刪除</button></td></tr>`; }
+function tcpRow(t) { return `<tr data-inst="${esc(t.address)}"><td><input type="text" name="address" value="${esc(t.address)}" placeholder="db.example.com:5432"></td><td><input type="text" name="service" value="${esc(t.service)}" style="width:110px"></td><td class="s-up">—</td><td><button data-del class="danger">刪除</button></td></tr>`; }
+function domRow(d) { return `<tr data-inst="${esc(d.name)}"><td><input type="text" name="name" value="${esc(d.name)}" placeholder="example.com.tw"></td>
+  <td style="text-align:center"><input type="checkbox" name="dns" ${d.check_dns?'checked':''}></td><td style="text-align:center"><input type="checkbox" name="whois" ${d.check_whois?'checked':''}></td>
+  <td><input type="text" name="expect" value="${esc(d.expect.join(', '))}"></td><td class="s-r1">—</td><td class="s-r2">—</td><td class="s-exp">—</td><td><button data-del class="danger">刪除</button></td></tr>`; }
+
+function paintStatus() {
+  document.querySelectorAll('#tb-http tr').forEach(tr => { const s = (STATUS.http||{})[tr.dataset.inst];
+    tr.querySelector('.s-up').innerHTML = stUp(s?.up); tr.querySelector('.s-code').textContent = s?.code ?? '—';
+    tr.querySelector('.s-sec').textContent = s?.seconds!==undefined ? s.seconds+'s' : '—'; tr.querySelector('.s-cert').innerHTML = stDays(s?.cert_days);
+    const al = (STATUS.firing||{})[tr.dataset.inst]; tr.querySelector('.s-alert').innerHTML = al ? `<span class="st bad">${esc(al.join(', '))}</span>` : '<span class="st ok">無</span>'; });
+  document.querySelectorAll('#tb-tcp tr').forEach(tr => { const s = (STATUS.tcp||{})[tr.dataset.inst]; tr.querySelector('.s-up').innerHTML = stUp(s?.up); });
+  document.querySelectorAll('#tb-dom tr').forEach(tr => { const d = (STATUS.dns||{})[tr.dataset.inst] || {}, w = (STATUS.whois||{})[tr.dataset.inst];
+    tr.querySelector('.s-r1').innerHTML = stUp(d['1.1.1.1']); tr.querySelector('.s-r2').innerHTML = stUp(d['8.8.8.8']);
+    tr.querySelector('.s-exp').innerHTML = w ? (w.ok===false ? '<span class="st warn">whois 失敗</span>' : stDays(w.days)) : (tr.querySelector('[name=whois]').checked ? '<span class="st na">尚無資料</span>' : '<span class="st na">未啟用</span>'); });
+}
+
+async function run(fn) { try { await fn(); } catch (e) { toast('錯誤:' + e.message, 7000); } }
+async function saveClient(apply=true) {
+  const c = DATA.client;
+  const body = {slug:c.slug, name:$('#c-name').value, project:$('#c-project').value, tier:$('#c-tier').value, hosting:$('#c-hosting').value, notes:$('#c-notes').value,
+    channels:{telegram_chat_id: $('#c-tg').value ? Number($('#c-tg').value) : null, emails: $('#c-emails').value.split(',').map(s=>s.trim()).filter(Boolean), line_id: $('#c-line').value.trim() || null}};
+  await run(async () => { await api('PUT', `/manage/clients/${c.slug}`, body); if (apply) await applyAll(); await connect(); });
+}
+async function saveList(kind, tbody, pick) {
+  const items = [...document.querySelectorAll(tbody + ' tr')].map(pick);
+  await run(async () => { await api('PUT', `/manage/clients/${CUR}/${kind}`, {items}); await applyAll(); await loadClient(CUR); });
+}
+async function applyAll() {
+  const btn = $('#btn-apply'); btn.disabled = true; btn.textContent = '套用中…';
+  try { const r = await api('POST', '/manage/apply'); const log = $('#log'); log.style.display='block';
+    log.textContent = r.log + '\n重載:' + JSON.stringify(r.reloads); toast(r.ok ? '已套用並重載,約 1 分鐘後有新狀態' : '套用失敗,請看下方 log', 6000);
+    setTimeout(refreshStatus, 65000);
+  } finally { btn.disabled = false; btn.textContent = '套用變更'; }
+}
+$('#btn-apply').onclick = () => run(applyAll);
+$('#btn-connect').onclick = connect;
+$('#token').addEventListener('keydown', e => { if (e.key==='Enter') connect(); });
+
+$('#btn-new').onclick = () => { $('#dlg-client').showModal(); };
+$('#form-client').onsubmit = async e => { if (e.submitter?.value !== 'ok') return; e.preventDefault();
+  const f = new FormData(e.target); const body = {slug:f.get('slug'), name:f.get('name'), project:f.get('project')||null, tier:f.get('tier'), hosting:f.get('hosting'), notes:'', channels:{telegram_chat_id:null, emails:[], line_id:null}};
+  await run(async () => { await api('POST', '/manage/clients', body); $('#dlg-client').close(); e.target.reset(); CUR = body.slug; await connect(); toast('已建立,請填寫溝通設定與監控目標後套用'); }); };
+
+$('#btn-settings').onclick = async () => { await run(async () => { const s = await api('GET', '/manage/settings'); const f = $('#form-settings');
+  f.internal_telegram_chat_id.value = s.internal_telegram_chat_id ?? ''; f.internal_emails.value = s.internal_emails.join(', ');
+  f.smtp_smarthost.value = s.smtp_smarthost; f.smtp_username.value = s.smtp_username; f.smtp_from.value = s.smtp_from; $('#dlg-settings').showModal(); }); };
+$('#form-settings').onsubmit = async e => { if (e.submitter?.value !== 'ok') return; e.preventDefault(); const f = new FormData(e.target);
+  await run(async () => { await api('PUT', '/manage/settings', {smtp_smarthost:f.get('smtp_smarthost'), smtp_from:f.get('smtp_from'), smtp_username:f.get('smtp_username'),
+    internal_telegram_chat_id: f.get('internal_telegram_chat_id') ? Number(f.get('internal_telegram_chat_id')) : null, internal_emails: String(f.get('internal_emails')).split(',').map(s=>s.trim()).filter(Boolean)});
+    $('#dlg-settings').close(); await applyAll(); }); };
+
+setInterval(refreshStatus, 60000);
+if (TOKEN) connect();
+</script>
+</body>
+</html>

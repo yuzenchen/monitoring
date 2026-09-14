@@ -59,16 +59,16 @@ services:
     environment:
       - TZ=Asia/Taipei
       - DB_PATH=/data/incidents.db
-      - CLIENTS_FILE=/clients/clients.yml
-      - HOLIDAYS_FILE=/clients/holidays_tw.yml
-      - USAGE_DIR=/clients/usage
-      - SECRETS_DIR=/run/secrets
+      - WORK_ROOT=/work                      # 管理 UI 讀寫 clients.yml / targets,並執行 tools/gen_config.py
+      - CLIENTS_FILE=/work/clients/clients.yml
+      - HOLIDAYS_FILE=/work/clients/holidays_tw.yml
+      - USAGE_DIR=/work/clients/usage
+      - SECRETS_DIR=/work/alertmanager/secrets
       - PROM_URL=http://prometheus:9090
       - AM_URL=http://alertmanager:9093
       - BLACKBOX_URL=http://blackbox:9115
     volumes:
-      - ./clients:/clients:ro
-      - ./alertmanager/secrets:/run/secrets:ro
+      - .:/work
       - incident-data:/data
     ports:
       - "127.0.0.1:8080:8080"

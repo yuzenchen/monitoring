@@ -109,10 +109,10 @@ scrape_configs:
       - target_label: __address__
         replacement: blackbox:9115
 
-  # ---------- 網域到期(domain_exporter;whois 有限速,12h 一次)----------
+  # ---------- 網域到期(domain_exporter;whois 有限速,4h 一次)----------
   - job_name: 'domain-expiry'
     metrics_path: /probe
-    scrape_interval: 12h
+    scrape_interval: 4h
     scrape_timeout: 60s
     file_sd_configs:
       - files: ['targets/domain/*.yml']
