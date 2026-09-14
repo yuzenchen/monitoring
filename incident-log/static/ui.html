@@ -39,8 +39,7 @@ dialog{border:1px solid var(--line);border-radius:12px;padding:18px;width:520px;
   <h1>監控目標管理</h1>
   <span class="muted" id="hdr-status">未連線</span>
   <span class="sp"></span>
-  <input type="password" id="token" placeholder="incident-log token(貼一次即可)" style="width:280px">
-  <button id="btn-connect">連線</button>
+  <span id="auth-box" style="display:none"><input type="password" id="token" placeholder="incident-log token" style="width:260px"> <button id="btn-connect">連線</button></span>
   <button id="btn-settings">系統設定</button>
   <button class="primary" id="btn-apply" title="重新產生 Alertmanager / Blackbox / targets 並熱重載">套用變更</button>
 </header>
@@ -120,7 +119,7 @@ async function connect() {
     renderClients(ov.clients);
     $('#secrets-card').innerHTML = `<b>Secrets 狀態</b><br>Telegram token:${ov.secrets.telegram_token?'✅':'❌ 未設定'}<br>SMTP 密碼:${ov.secrets.smtp_password?'✅':'❌ 未設定(Email 停用)'}<br>LINE token:${ov.secrets.line_channel_token?'✅':'— Phase 2'}`;
     if (CUR) loadClient(CUR); else if (ov.clients[0]) loadClient(ov.clients[0].slug);
-  } catch (e) { $('#hdr-status').textContent = '連線失敗:' + e.message; toast('連線失敗:' + e.message); }
+  } catch (e) { $('#auth-box').style.display = 'inline'; $('#hdr-status').textContent = '連線失敗:' + e.message; toast('連線失敗:' + e.message); }
 }
 function renderClients(list) {
   $('#clients').innerHTML = list.map(c => `<div class="client ${c.slug===CUR?'active':''}" data-slug="${esc(c.slug)}">
@@ -256,7 +255,7 @@ $('#form-settings').onsubmit = async e => { if (e.submitter?.value !== 'ok') ret
     $('#dlg-settings').close(); await applyAll(); }); };
 
 setInterval(refreshStatus, 60000);
-if (TOKEN) connect();
+connect();   // UI_AUTH=off 時直接連;需要 token 時才顯示輸入框
 </script>
 </body>
 </html>

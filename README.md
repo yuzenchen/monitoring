@@ -57,7 +57,7 @@ docker compose ps
 | Prometheus | http://localhost:9090/targets | blackbox-http / blackbox-dns / incident-log 等 job 全 UP |
 | Alertmanager | http://localhost:9093/#/status | config 已載入;/#/alerts 有 Watchdog(正常) |
 | incident-log | http://127.0.0.1:8080/health | `{"ok":true,"clients":[...]}` |
-| **管理 UI** | http://127.0.0.1:8080/ui | 貼一次 incident_log_token 後:客戶與溝通設定(TG / LINE / Email)、HTTP 目標、TCP 埠、網域(DNS 解析 / 註冊到期),每列顯示即時狀態、HTTP 碼、憑證與到期天數,「儲存並套用」會重新產生設定並熱重載 |
+| **管理 UI** | http://127.0.0.1:8080/ui | 測試階段免登入(`UI_AUTH=off`);正式環境改 `on` 後需貼 incident_log_token。功能:客戶與溝通設定(TG / LINE / Email)、HTTP 目標、TCP 埠、網域(DNS 解析 / 註冊到期),每列顯示即時狀態、HTTP 碼、憑證與到期天數,「儲存並套用」會重新產生設定並熱重載 |
 | Grafana | http://localhost:3030/d/client-sla | admin / `.env` 密碼。**Client SLA**:客戶 / 等級篩選、目前狀態與 firing 告警、30d/7d/24h 可用率、UP/DOWN 時間軸、事件與 SLA 判定(來自 incident-log)、維護窗口、憑證與網域倒數。另有 Blackbox Overview |
 
 然後做一次端到端告警測試(見「四、告警測試」)。

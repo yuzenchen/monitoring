@@ -60,6 +60,7 @@ services:
       - TZ=Asia/Taipei
       - DB_PATH=/data/incidents.db
       - WORK_ROOT=/work                      # 管理 UI 讀寫 clients.yml / targets,並執行 tools/gen_config.py
+      - UI_AUTH=off                          # 測試階段:管理 UI 免 token;正式環境改 on
       - CLIENTS_FILE=/work/clients/clients.yml
       - HOLIDAYS_FILE=/work/clients/holidays_tw.yml
       - USAGE_DIR=/work/clients/usage

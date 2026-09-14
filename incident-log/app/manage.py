@@ -36,6 +36,10 @@ router = APIRouter(prefix="/manage", tags=["manage"])
 
 
 def _auth_dep():
+    """UI_AUTH=off 時(測試階段)管理 API 不驗證;正式環境設 UI_AUTH=on 需 Bearer token。
+    只影響 /manage/*;Alertmanager webhook 與其他 API 仍需 token。"""
+    if os.environ.get("UI_AUTH", "on").lower() in ("off", "0", "false"):
+        return lambda: None
     from .main import auth  # 延遲匯入避免循環
     return auth
 
