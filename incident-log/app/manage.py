@@ -421,29 +421,77 @@ def status(slug: str) -> dict:
 
 
 # --------------------------------------------------------------------------- 通知測試
+def _friendly_error(channel: str, e: Exception) -> str:
+    """把底層錯誤翻成可行動的中文說明。"""
+    import smtplib
+    raw = str(e)
+    if isinstance(e, notify.NotifyError):
+        if "line_not_configured" in raw:
+            return "LINE 尚未啟用(需 Channel access token 與群組 ID,見 docs/LINE-需求.md)"
+        if "Telegram" in raw:
+            if "chat not found" in raw:
+                return "找不到這個 chat_id。請確認數字正確,且 bot 已加入該群組或你曾私訊過 bot"
+            if "bot was blocked" in raw or "bot was kicked" in raw:
+                return "bot 已被封鎖或被移出群組,請重新加入"
+            if "Unauthorized" in raw or "404" in raw:
+                return "bot token 無效。請執行 scripts\\set-secret.ps1 telegram_token 重新設定"
+            if "not enough rights" in raw:
+                return "bot 在該群組沒有發言權限,請調整群組設定"
+        return raw
+    if isinstance(e, smtplib.SMTPAuthenticationError):
+        return "Gmail 拒絕登入。請確認已開啟兩步驟驗證,且填的是 16 碼「應用程式密碼」而非登入密碼"
+    if isinstance(e, smtplib.SMTPSenderRefused):
+        return f"寄件位址被拒:{raw[:160]}。Gmail 只接受登入帳號本身或已驗證的別名"
+    if isinstance(e, smtplib.SMTPRecipientsRefused):
+        return f"收件位址被拒,請確認信箱是否正確:{raw[:160]}"
+    if isinstance(e, (TimeoutError, OSError)) and not isinstance(e, smtplib.SMTPException):
+        return f"無法連線到 SMTP 主機,請確認主機:埠與網路:{raw[:160]}"
+    if isinstance(e, smtplib.SMTPException):
+        return f"SMTP 錯誤:{raw[:200]}"
+    return f"{type(e).__name__}: {raw[:200]}"
+
+
 @router.post("/clients/{slug}/test-notify", dependencies=[Depends(_auth_dep())])
 def test_notify(slug: str, channel: str = "telegram") -> dict:
-    c = registry.client(slug)
-    if not c:
-        # clients.yml 剛存檔,registry 依 mtime 重讀;若仍找不到就直接讀檔
-        cfg = _load_clients_file()
-        c = _find(cfg, slug)
-    text = f"【測試訊息】{c.get('name', slug)} 的監控通知管道設定完成,之後異常與恢復通知會送到這裡。"
+    import time
+    cfg = _load_clients_file()          # 直接讀檔,確保拿到剛存檔的設定
+    c = _find(cfg, slug)
+    smtp = cfg.get("smtp") or {}
+    text = (f"【測試訊息】{c.get('name', slug)} 的監控通知管道設定完成,"
+            f"之後異常與恢復通知會送到這裡。")
+    started = time.monotonic()
+    target = ""
     try:
         if channel == "telegram":
-            if not c.get("telegram_chat_id"):
-                raise notify.NotifyError("尚未設定 Telegram chat_id")
-            notify.telegram_send(c["telegram_chat_id"], html.escape(text))
+            target = str(c.get("telegram_chat_id") or "")
+            if not target:
+                raise notify.NotifyError("尚未填寫 Telegram chat_id")
+            notify.telegram_send(target, html.escape(text))
         elif channel == "email":
-            if not c.get("emails"):
-                raise notify.NotifyError("尚未設定 Email")
-            notify.email_send(c["emails"], "【測試】維運監控通知", f"<p>{html.escape(text)}</p>", text)
+            target = ", ".join(c.get("emails") or [])
+            if not target:
+                raise notify.NotifyError("尚未填寫 Email")
+            if not read_secret("smtp_password"):
+                raise notify.NotifyError("尚未設定 Gmail 應用程式密碼,請執行 scripts\\set-secret.ps1 smtp_password")
+            if not smtp.get("username"):
+                raise notify.NotifyError("系統設定的 SMTP 登入帳號是空的")
+            if "you@gmail.com" in (smtp.get("username") or ""):
+                raise notify.NotifyError("SMTP 登入帳號還是範例值 you@gmail.com,請到系統設定填入真實 Gmail")
+            notify.email_send(c["emails"], f"【測試】維運監控通知 - {c.get('name', slug)}",
+                              f"<p>{html.escape(text)}</p>", text)
         elif channel == "line":
+            target = str((c.get("line") or {}).get("id") or "")
             notify.line_push(c.get("line"), text)
         else:
             raise HTTPException(400, "channel 需為 telegram / email / line")
-    except notify.NotifyError as e:
-        return {"ok": False, "error": str(e)}
+    except HTTPException:
+        raise
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": repr(e)}
-    return {"ok": True}
+        return {"ok": False, "channel": channel, "target": target, "error": _friendly_error(channel, e),
+                "elapsed_ms": int((time.monotonic() - started) * 1000)}
+    sender = ""
+    if channel == "email":
+        name, addr = (smtp.get("display_name") or "").strip(), (smtp.get("from") or smtp.get("username") or "")
+        sender = f"{name} <{addr}>" if name else addr
+    return {"ok": True, "channel": channel, "target": target, "sender": sender,
+            "elapsed_ms": int((time.monotonic() - started) * 1000)}

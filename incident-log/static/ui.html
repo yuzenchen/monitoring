@@ -33,6 +33,11 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mu
 dialog{border:1px solid var(--line);border-radius:12px;padding:18px;width:520px;max-width:95vw}dialog::backdrop{background:rgba(0,0,0,.3)}
 .empty{padding:30px;text-align:center;color:var(--muted)}
 tr.paused td:not(:first-child){opacity:.55}
+.tres{display:none;margin-top:6px;padding:7px 10px;border-radius:6px;font-size:12.5px;line-height:1.55;border:1px solid transparent;word-break:break-all}
+.tres.pend{display:block;background:#f1f5f9;color:#475569;border-color:#e2e8f0}
+.tres.ok{display:block;background:#f0fdf4;color:#14532d;border-color:#bbf7d0}
+.tres.bad{display:block;background:#fef2f2;color:#7f1d1d;border-color:#fecaca}
+.tres .muted{color:inherit;opacity:.75}
 </style>
 </head>
 <body>
@@ -160,9 +165,9 @@ function renderDetail() {
     </div>
     <h3 style="font-size:14px;margin:14px 0 6px">客戶溝通設定</h3>
     <div class="grid2">
-      <label class="f">Telegram 群組 / 對話 chat_id<div class="row"><input id="c-tg" type="number" value="${ch.telegram_chat_id ?? ''}" style="flex:1"><button data-test="telegram">測試</button></div></label>
-      <label class="f">Email(逗號分隔,多位皆會收到)<div class="row"><input id="c-emails" value="${esc(ch.emails.join(', '))}" style="flex:1"><button data-test="email">測試</button></div></label>
-      <label class="f">LINE 群組 / 使用者 ID(Phase 2)<div class="row"><input id="c-line" value="${esc(ch.line_id ?? '')}" placeholder="Cxxxxxxxx" style="flex:1"><button data-test="line">測試</button></div></label>
+      <label class="f">Telegram 群組 / 對話 chat_id<div class="row"><input id="c-tg" type="number" value="${ch.telegram_chat_id ?? ''}" style="flex:1"><button data-test="telegram">測試</button></div><div class="tres" id="res-telegram"></div></label>
+      <label class="f">Email(逗號分隔,多位皆會收到)<div class="row"><input id="c-emails" value="${esc(ch.emails.join(', '))}" style="flex:1"><button data-test="email">測試</button></div><div class="tres" id="res-email"></div></label>
+      <label class="f">LINE 群組 / 使用者 ID(Phase 2)<div class="row"><input id="c-line" value="${esc(ch.line_id ?? '')}" placeholder="Cxxxxxxxx" style="flex:1"><button data-test="line">測試</button></div><div class="tres" id="res-line"></div></label>
     </div>
     <p class="muted">${c.tier==='basic' ? '基本維運:不主動通知客戶,以上管道僅用於月報寄送。' : '進階 / 代理人:critical 告警會同時送 Telegram 與 Email;憑證與網域到期預告只送 Email。'}</p>
     <div class="row" style="justify-content:flex-end"><button class="primary" id="btn-save-client">儲存並套用</button></div>
@@ -195,13 +200,31 @@ function renderDetail() {
   $('#btn-add-tcp').onclick = () => $('#tb-tcp').insertAdjacentHTML('beforeend', tcpRow({address:'', service:'tcp', enabled:true, interval:OPTS.default_interval}));
   $('#btn-add-dom').onclick = () => $('#tb-dom').insertAdjacentHTML('beforeend', domRow({name:'', check_dns:true, check_whois:true, expect:[]}));
   $('#detail').addEventListener('click', e => { if (e.target.matches('[data-del]')) e.target.closest('tr').remove(); });
-  $('#btn-save-client').onclick = saveClient;
+  $('#btn-save-client').onclick = () => run(() => saveClient());
   $('#btn-save-http').onclick = () => saveList('http', '#tb-http', tr => ({url: tr.querySelector('[name=url]').value, service: tr.querySelector('[name=service]').value, module: tr.querySelector('[name=module]').value, cold_start: tr.querySelector('[name=cold]').checked, enabled: tr.querySelector('[name=enabled]').checked, interval: tr.querySelector('[name=interval]').value}));
   $('#btn-save-tcp').onclick = () => saveList('tcp', '#tb-tcp', tr => ({address: tr.querySelector('[name=address]').value, service: tr.querySelector('[name=service]').value, enabled: tr.querySelector('[name=enabled]').checked, interval: tr.querySelector('[name=interval]').value}));
   $('#btn-save-dom').onclick = () => saveList('domains', '#tb-dom', tr => ({name: tr.querySelector('[name=name]').value, check_dns: tr.querySelector('[name=dns]').checked, check_whois: tr.querySelector('[name=whois]').checked, expect: tr.querySelector('[name=expect]').value.split(',').map(s=>s.trim()).filter(Boolean)}));
   $('#btn-del-client').onclick = async () => { if (!confirm(`確定刪除客戶 ${c.name}(${c.slug})與其所有監控目標?`)) return; await run(async () => { await api('DELETE', `/manage/clients/${c.slug}`); CUR=null; $('#detail').innerHTML='<div class="card empty">已刪除,請套用變更</div>'; await connect(); }); };
   document.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
-    b.disabled = true; try { await saveClient(false); const r = await api('POST', `/manage/clients/${c.slug}/test-notify?channel=${b.dataset.test}`); toast(r.ok ? `${b.dataset.test} 測試訊息已送出` : `${b.dataset.test} 失敗:${r.error}`, 6000); } catch (e) { toast(e.message); } b.disabled = false; });
+    const ch2 = b.dataset.test, box = $('#res-' + ch2);
+    b.disabled = true;
+    box.className = 'tres pend'; box.textContent = '傳送中…';
+    try {
+      await saveClient({apply: false, reload: false});      // 先存目前欄位,但不重繪整頁
+      const r = await api('POST', `/manage/clients/${c.slug}/test-notify?channel=${ch2}`);
+      const t = new Date().toLocaleTimeString('zh-TW', {hour12: false});
+      if (r.ok) {
+        box.className = 'tres ok';
+        box.innerHTML = `✅ <b>已送出</b>(${r.elapsed_ms} ms,${t})→ ${esc(r.target)}` +
+          (r.sender ? `<br><span class="muted">寄件者顯示:${esc(r.sender)}</span>` : '') +
+          `<br><span class="muted">請到該管道確認是否真的收到;沒收到通常是位址填錯或被歸為垃圾訊息。</span>`;
+      } else {
+        box.className = 'tres bad';
+        box.innerHTML = `❌ <b>傳送失敗</b>(${t})<br>${esc(r.error)}`;
+      }
+    } catch (e) { box.className = 'tres bad'; box.innerHTML = `❌ <b>無法測試</b><br>${esc(e.message)}`; }
+    b.disabled = false;
+  });
 }
 const ivOpts = v => OPTS.intervals.map(x => `<option ${x===v?'selected':''}>${x}</option>`).join('');
 const enCell = t => `<td style="text-align:center"><input type="checkbox" name="enabled" ${t.enabled!==false?'checked':''} title="啟用 / 暫停"></td>`;
@@ -227,11 +250,15 @@ function paintStatus() {
 }
 
 async function run(fn) { try { await fn(); } catch (e) { toast('錯誤:' + e.message, 7000); } }
-async function saveClient(apply=true) {
+async function saveClient(opts={}) {
+  const {apply = true, reload = true} = opts;
   const c = DATA.client;
   const body = {slug:c.slug, name:$('#c-name').value, project:$('#c-project').value, tier:$('#c-tier').value, hosting:$('#c-hosting').value, notes:$('#c-notes').value,
     channels:{telegram_chat_id: $('#c-tg').value ? Number($('#c-tg').value) : null, emails: $('#c-emails').value.split(',').map(s=>s.trim()).filter(Boolean), line_id: $('#c-line').value.trim() || null}};
-  await run(async () => { await api('PUT', `/manage/clients/${c.slug}`, body); if (apply) await applyAll(); await connect(); });
+  await api('PUT', `/manage/clients/${c.slug}`, body);
+  Object.assign(DATA.client, body);
+  if (apply) await applyAll();
+  if (reload) await connect();
 }
 async function saveList(kind, tbody, pick) {
   const items = [...document.querySelectorAll(tbody + ' tr')].map(pick);
