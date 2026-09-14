@@ -2,7 +2,9 @@ global:
   resolve_timeout: 5m
 [% if smtp %]
   smtp_smarthost: [[ smtp.smarthost ]]
-  smtp_from: [[ smtp.from ]]
+  # from 可含顯示名稱("維運監控 <you@gmail.com>")。Gmail 只在位址是登入帳號或已驗證別名時才保留該位址,
+  # 顯示名稱則一律保留。
+  smtp_from: '[[ smtp.from_header ]]'
   smtp_auth_username: [[ smtp.username ]]
   smtp_auth_password_file: /etc/alertmanager/secrets/smtp_password
   smtp_require_tls: true
@@ -92,6 +94,9 @@ receivers:
         to: '[[ internal.emails | join(", ") ]]'
         headers:
           Subject: '{{ template "email.internal.subject" . }}'
+[% if smtp.reply_to %]
+          Reply-To: '[[ smtp.reply_to ]]'
+[% endif %]
         html: '{{ template "email.internal.html" . }}'
 [% endif %]
 
@@ -111,6 +116,9 @@ receivers:
         to: '[[ c.emails | join(", ") ]]'
         headers:
           Subject: '{{ template "email.client.subject" . }}'
+[% if smtp.reply_to %]
+          Reply-To: '[[ smtp.reply_to ]]'
+[% endif %]
         html: '{{ template "email.client.html" . }}'
 [% endif %]
 [% if c.line %]
@@ -131,6 +139,9 @@ receivers:
         to: '[[ c.emails | join(", ") ]]'
         headers:
           Subject: '{{ template "email.client.subject" . }}'
+[% if smtp.reply_to %]
+          Reply-To: '[[ smtp.reply_to ]]'
+[% endif %]
         html: '{{ template "email.client.html" . }}'
 
 [% endif %]

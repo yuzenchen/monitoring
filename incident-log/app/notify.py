@@ -1,6 +1,7 @@
 """通知送出:Telegram(Bot API)、Email(SMTP)、LINE(Phase 2 預留)。"""
 import smtplib
 from email.message import EmailMessage
+from email.utils import formataddr
 from typing import Optional
 
 import httpx
@@ -30,9 +31,13 @@ def email_send(to: list[str], subject: str, html: str, text: Optional[str] = Non
     if not smtp:
         raise NotifyError("SMTP 未設定(clients.yml smtp 或 secrets/smtp_password 缺少)")
     host, _, port = smtp["smarthost"].partition(":")
+    addr = (smtp.get("from") or smtp["username"]).strip()
+    name = (smtp.get("display_name") or "").strip()
     msg = EmailMessage()
-    msg["From"] = smtp["from"]
+    msg["From"] = formataddr((name, addr)) if name else addr
     msg["To"] = ", ".join(to)
+    if smtp.get("reply_to"):
+        msg["Reply-To"] = smtp["reply_to"]
     msg["Subject"] = subject
     msg.set_content(text or "請以支援 HTML 的信件軟體開啟。")
     msg.add_alternative(html, subtype="html")

@@ -137,7 +137,9 @@ class ListBody(BaseModel):
 
 class Settings(BaseModel):
     smtp_smarthost: str = "smtp.gmail.com:587"
-    smtp_from: str = ""
+    smtp_from: str = ""            # 收件人看到的寄件位址(Gmail 需為登入帳號或已驗證別名)
+    smtp_display_name: str = ""    # 收件人看到的寄件者名稱,Gmail 不會改寫
+    smtp_reply_to: str = ""        # 客戶按「回覆」時寄到這裡,不需驗證
     smtp_username: str = ""
     internal_telegram_chat_id: Optional[int] = None
     internal_emails: list[str] = []
@@ -176,6 +178,7 @@ def get_settings() -> dict:
     cfg = _load_clients_file()
     smtp, internal = cfg.get("smtp") or {}, cfg.get("internal") or {}
     return {"smtp_smarthost": smtp.get("smarthost", "smtp.gmail.com:587"), "smtp_from": smtp.get("from", ""),
+            "smtp_display_name": smtp.get("display_name", ""), "smtp_reply_to": smtp.get("reply_to", ""),
             "smtp_username": smtp.get("username", ""), "internal_telegram_chat_id": internal.get("telegram_chat_id"),
             "internal_emails": internal.get("emails") or []}
 
@@ -184,7 +187,8 @@ def get_settings() -> dict:
 def put_settings(s: Settings) -> dict:
     cfg = _load_clients_file()
     if s.smtp_username:
-        cfg["smtp"] = {"smarthost": s.smtp_smarthost, "from": s.smtp_from or s.smtp_username, "username": s.smtp_username}
+        cfg["smtp"] = {"smarthost": s.smtp_smarthost, "from": s.smtp_from or s.smtp_username,
+                       "display_name": s.smtp_display_name, "reply_to": s.smtp_reply_to, "username": s.smtp_username}
     else:
         cfg.pop("smtp", None)
     internal = cfg.setdefault("internal", {})

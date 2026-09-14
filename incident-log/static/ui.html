@@ -85,10 +85,13 @@ tr.paused td:not(:first-child){opacity:.55}
     <h4>寄件 SMTP(Gmail)</h4>
     <div class="grid2">
       <label class="f">SMTP 主機:埠<input name="smtp_smarthost"></label>
-      <label class="f">寄件帳號(Gmail)<input name="smtp_username" placeholder="you@gmail.com"></label>
-      <label class="f">寄件者顯示<input name="smtp_from"></label>
+      <label class="f">登入帳號(Gmail)<input name="smtp_username" placeholder="you@gmail.com"></label>
+      <label class="f">寄件者名稱(收件人看到的名字)<input name="smtp_display_name" placeholder="OO 維運監控"></label>
+      <label class="f">寄件位址(需為登入帳號或已驗證別名)<input name="smtp_from" placeholder="留空 = 同登入帳號"></label>
+      <label class="f">回覆位址 Reply-To(客戶按回覆時寄到這)<input name="smtp_reply_to" placeholder="support@yourdomain.com"></label>
     </div>
-    <p class="muted">密碼與 token 不在此輸入,請在主機執行 <code>scripts\set-secret.ps1 smtp_password</code> / <code>telegram_token</code>。</p>
+    <p class="muted">密碼與 token 不在此輸入,請在主機執行 <code>scripts\set-secret.ps1 smtp_password</code>(Gmail 應用程式密碼)。<br>
+    Gmail 會把不是登入帳號、也未在「以其他地址寄信」驗證過的寄件位址改寫回登入帳號;<b>寄件者名稱與回覆位址則一律保留</b>。</p>
     <div class="row" style="justify-content:flex-end"><button value="cancel">取消</button><button class="primary" value="ok">儲存</button></div>
   </form>
 </dialog>
@@ -252,9 +255,11 @@ $('#form-client').onsubmit = async e => { if (e.submitter?.value !== 'ok') retur
 
 $('#btn-settings').onclick = async () => { await run(async () => { const s = await api('GET', '/manage/settings'); const f = $('#form-settings');
   f.internal_telegram_chat_id.value = s.internal_telegram_chat_id ?? ''; f.internal_emails.value = s.internal_emails.join(', ');
-  f.smtp_smarthost.value = s.smtp_smarthost; f.smtp_username.value = s.smtp_username; f.smtp_from.value = s.smtp_from; $('#dlg-settings').showModal(); }); };
+  f.smtp_smarthost.value = s.smtp_smarthost; f.smtp_username.value = s.smtp_username; f.smtp_from.value = s.smtp_from;
+  f.smtp_display_name.value = s.smtp_display_name || ''; f.smtp_reply_to.value = s.smtp_reply_to || ''; $('#dlg-settings').showModal(); }); };
 $('#form-settings').onsubmit = async e => { if (e.submitter?.value !== 'ok') return; e.preventDefault(); const f = new FormData(e.target);
   await run(async () => { await api('PUT', '/manage/settings', {smtp_smarthost:f.get('smtp_smarthost'), smtp_from:f.get('smtp_from'), smtp_username:f.get('smtp_username'),
+    smtp_display_name:f.get('smtp_display_name'), smtp_reply_to:f.get('smtp_reply_to'),
     internal_telegram_chat_id: f.get('internal_telegram_chat_id') ? Number(f.get('internal_telegram_chat_id')) : null, internal_emails: String(f.get('internal_emails')).split(',').map(s=>s.trim()).filter(Boolean)});
     $('#dlg-settings').close(); await applyAll(); }); };
 

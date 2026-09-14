@@ -106,6 +106,21 @@ def jinja_env() -> Environment:
     )
 
 
+def normalize_smtp(smtp: dict) -> dict:
+    """組出 From 標頭:有 display_name 就是「名稱 <位址>」。
+    Gmail 只在位址等於登入帳號或已在「以其他地址寄信」驗證過的別名時才保留該位址,否則會改寫成登入帳號;
+    顯示名稱與 Reply-To 一律保留。"""
+    s = dict(smtp)
+    addr = (s.get("from") or s.get("username") or "").strip()
+    name = (s.get("display_name") or "").strip().replace('"', "")
+    s["from"] = addr
+    s["from_header"] = f'{name} <{addr}>' if name else addr
+    s["reply_to"] = (s.get("reply_to") or "").strip() or None
+    if s["from_header"].count("'"):
+        die("smtp display_name / from 不可包含單引號")
+    return s
+
+
 def render_alertmanager(cfg: dict, env: Environment) -> str:
     have_smtp = bool(cfg.get("smtp")) and secret_present("smtp_password")
     if cfg.get("smtp") and not have_smtp:
@@ -115,7 +130,7 @@ def render_alertmanager(cfg: dict, env: Environment) -> str:
     if not secret_present("incident_log_token"):
         die("alertmanager/secrets/incident_log_token 不存在(見 alertmanager/secrets/README.md)")
     ctx = {
-        "smtp": cfg.get("smtp") if have_smtp else None,
+        "smtp": normalize_smtp(cfg.get("smtp")) if have_smtp else None,
         "internal": cfg["internal"],
         "clients": cfg["clients"],
         "deadman": secret_present("deadman_url"),

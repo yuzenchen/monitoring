@@ -4,9 +4,12 @@
 
 smtp:
   smarthost: smtp.gmail.com:587
-  from: you@gmail.com            # 寄件者(Gmail 需與登入帳號相同)
-  username: you@gmail.com
-  # 密碼放 alertmanager/secrets/smtp_password(Gmail「應用程式密碼」)
+  username: you@gmail.com        # 登入帳號
+  from: you@gmail.com            # 收件人看到的寄件位址。Gmail 只接受登入帳號本身,
+                                 # 或已在 Gmail 設定「以其他地址寄信」驗證過的別名;其他一律被改寫回登入帳號。
+  display_name: OO 維運監控       # 收件人看到的寄件者名稱,Gmail 不會改寫
+  reply_to: support@yourdomain.com   # 客戶按「回覆」時寄到這裡,不需任何驗證(留空則不加此標頭)
+  # 密碼放 alertmanager/secrets/smtp_password(Gmail「應用程式密碼」,需先開啟兩步驟驗證)
 
 internal:
   name: 內部值班
