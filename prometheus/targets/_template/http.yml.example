@@ -1,0 +1,11 @@
+- targets:
+    - https://www.example.com.tw/
+  labels:
+    client: example          # 必填,需與 clients/clients.yml 的 slug 一致
+    project: example-site    # 必填
+    service: web             # web / api / admin / ...
+    env: prod
+    tier: advanced           # basic / advanced / agent,需與 clients.yml 一致(lint 會檢查)
+    hosting: shared          # paas / vps / shared
+    domain: example.com.tw
+    module: http_2xx_html    # http_2xx / http_2xx_html / http_json_ok / http_2xx_slow

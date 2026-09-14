@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<title>{{ client.name }} 維運月報 {{ month }}</title>
+<style>
+body{font-family:-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;font-size:14px;line-height:1.6;max-width:900px;margin:32px auto;padding:0 16px;color:#222}
+h1{font-size:22px;border-bottom:2px solid #333;padding-bottom:6px}h2{font-size:17px;margin-top:28px}
+table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f3f3f3}.kpi{display:flex;gap:16px;flex-wrap:wrap}.kpi div{border:1px solid #ddd;border-radius:6px;padding:10px 16px;min-width:160px}
+.kpi b{display:block;font-size:20px}.muted{color:#777}.ok{color:#1a7f37}.bad{color:#c1121f}.note{background:#fff8e1;padding:8px 12px;border-left:4px solid #f5b400}
+</style></head><body>
+<h1>{{ client.name }} 維運月報 {{ month }}</h1>
+{% if partial %}<p class="note">本報表為期中版本(統計至 {{ period_end | dt("%Y-%m-%d %H:%M") }})。</p>{% endif %}
+<p class="muted">服務等級:{{ {'basic':'基本維運','advanced':'進階維運(SLA)','agent':'代理人維運'}[client.tier] }} ・ 產出時間:{{ generated_at | dt("%Y-%m-%d %H:%M") }}(台北)</p>
+
+<h2>1. 可用率</h2>
+<div class="kpi">
+  <div>整體可用率<b>{{ availability | pct }}</b></div>
+  <div>事件總數<b>{{ incident_count }}</b><span class="muted">非計畫 {{ unplanned_count }}</span></div>
+  <div>非計畫中斷時間<b>{{ downtime_seconds | dur }}</b></div>
+</div>
+<table><tr><th>服務</th><th>目標</th><th>可用率</th></tr>
+{% for t in per_target %}<tr><td>{{ t.project }}/{{ t.service }}</td><td>{{ t.instance }}</td><td>{{ t.availability | pct }}</td></tr>{% endfor %}
+</table>
+
+<h2>2. 事件與回應時間</h2>
+<p>SLA 目標:回覆 <b>{{ sla.targets.ack }}</b>,開始處理 <b>{{ sla.targets.handling }}</b><br>
+達成率:回覆 <b>{{ sla.ack | pct if sla.ack is not none else '無事件' }}</b>,開始處理 <b>{{ sla.handling | pct if sla.handling is not none else '無事件' }}</b></p>
+{% if incidents %}
+<table><tr><th>編號</th><th>發生</th><th>服務</th><th>摘要</th><th>回覆</th><th>開始處理</th><th>恢復</th><th>持續</th></tr>
+{% for i in incidents %}
+<tr><td>{{ i.ref }}</td><td>{{ i.fired_at | dt }}</td><td>{{ i.project }}/{{ i.service or '-' }}</td><td>{{ i.summary }}</td>
+<td>{{ i.ack_seconds | dur }}<br><small class="{{ 'ok' if i.ack_status in ('met','auto_resolved') else 'bad' }}">{{ i.ack_status_zh }}</small></td>
+<td>{{ i.handling_seconds | dur }}<br><small class="{{ 'ok' if i.handling_status in ('met','auto_resolved') else 'bad' }}">{{ i.handling_status_zh }}</small></td>
+<td>{{ i.resolved_at | dt }}</td><td>{{ i.duration_seconds | dur }}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p>本月無事件。</p>{% endif %}
+
+<h2>3. 維護作業</h2>
+{% if maintenance %}
+<table><tr><th>開始</th><th>結束</th><th>說明</th></tr>
+{% for m in maintenance %}<tr><td>{{ m.starts_at | dt }}</td><td>{{ (m.ended_early_at or m.ends_at) | dt }}</td><td>{{ m.comment }}</td></tr>{% endfor %}
+</table>
+{% else %}<p>本月無計畫性維護。</p>{% endif %}
+
+<h2>4. 憑證與網域</h2>
+<table><tr><th>類型</th><th>項目</th><th>剩餘天數</th></tr>
+{% for c in certs %}<tr><td>TLS 憑證</td><td>{{ c.instance }}</td><td>{{ '%.0f' % c.days }}</td></tr>{% endfor %}
+{% for d in domains %}<tr><td>網域</td><td>{{ d.instance }}</td><td>{{ '%.0f' % d.days }}</td></tr>{% endfor %}
+</table>
+
+<h2>5. 用量型費用(實報實銷)</h2>
+{% if usage and usage["items"] %}
+<table><tr><th>項目</th><th>金額</th><th>備註</th></tr>
+{% for u in usage["items"] %}<tr><td>{{ u.name }}</td><td>{{ u.amount }} {{ u.unit }}</td><td>{{ u.note or '' }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">(本月用量資料待補)</p>{% endif %}
+<p class="muted" style="margin-top:40px">本報表由維運監控系統自動產生。</p>
+</body></html>

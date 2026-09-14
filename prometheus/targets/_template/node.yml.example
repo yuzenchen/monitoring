@@ -1,0 +1,10 @@
+# VPS 端請用 vps/docker-compose.exporters.yml 啟動 node_exporter / cAdvisor,建議經 Tailscale IP 拉取
+- targets:
+    - 100.64.0.10:9100
+  labels:
+    client: example
+    project: example-site
+    service: host
+    env: prod
+    tier: advanced
+    hosting: vps

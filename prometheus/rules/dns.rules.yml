@@ -1,0 +1,13 @@
+groups:
+  - name: dns_probes
+    rules:
+      # 兩個公共 resolver(1.1.1.1 / 8.8.8.8)都解析失敗才算,避免單一 resolver 抖動
+      - alert: DnsLookupFailed
+        expr: count by (client, project, domain, tier, env) (probe_success{job="blackbox-dns"} == 0) >= 2
+        for: 3m
+        labels:
+          severity: critical
+          service: dns
+        annotations:
+          summary: "[{{ $labels.project }}] 網域 {{ $labels.domain }} 無法解析"
+          description: "多個公共 DNS 對 {{ $labels.domain }} 查詢失敗或答案不符預期 ≥ 3 分鐘"

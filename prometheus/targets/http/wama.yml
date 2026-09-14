@@ -1,0 +1,29 @@
+# 客戶 wama(瓦瑪之家)HTTP 探測目標 — 檔名 = client slug
+# 必填 label:client / project / service / env / tier / hosting
+# 選填:domain(對齊 DNS/網域告警)、module(覆寫 blackbox module)、cold_start("true" = Render free 冷啟動,放寬門檻)
+- targets:
+    - https://umimididi.com/
+  labels:
+    client: wama
+    project: wama-house
+    service: web
+    env: prod
+    tier: agent
+    hosting: paas
+    domain: umimididi.com
+    module: http_2xx_html
+    team: backend
+
+- targets:
+    - https://petsnack-backend.onrender.com/health
+  labels:
+    client: wama
+    project: wama-house
+    service: api
+    env: prod
+    tier: agent
+    hosting: paas
+    domain: petsnack-backend.onrender.com
+    module: http_2xx_slow
+    cold_start: "true"
+    team: backend

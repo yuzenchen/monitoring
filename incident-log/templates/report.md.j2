@@ -1,0 +1,71 @@
+# {{ client.name }} 維運月報 {{ month }}
+{% if partial %}
+> 本報表為期中版本(統計至 {{ period_end | dt("%Y-%m-%d %H:%M") }})。
+{% endif %}
+
+服務等級:{{ {'basic':'基本維運','advanced':'進階維運(SLA)','agent':'代理人維運'}[client.tier] }}
+產出時間:{{ generated_at | dt("%Y-%m-%d %H:%M") }}(台北)
+
+## 1. 可用率
+
+| 項目 | 數值 |
+|---|---|
+| 整體可用率 | {{ availability | pct }} |
+| 事件總數 | {{ incident_count }}(非計畫 {{ unplanned_count }}) |
+| 非計畫中斷時間 | {{ downtime_seconds | dur }} |
+
+| 服務 | 目標 | 可用率 |
+|---|---|---|
+{% for t in per_target %}
+| {{ t.project }}/{{ t.service }} | {{ t.instance }} | {{ t.availability | pct }} |
+{% endfor %}
+
+## 2. 事件與回應時間
+
+SLA 目標:回覆 {{ sla.targets.ack }},開始處理 {{ sla.targets.handling }}
+達成率:回覆 {{ sla.ack | pct if sla.ack is not none else '無事件' }},開始處理 {{ sla.handling | pct if sla.handling is not none else '無事件' }}
+
+{% if incidents %}
+| 編號 | 發生 | 服務 | 摘要 | 回覆 | 開始處理 | 恢復 | 持續 |
+|---|---|---|---|---|---|---|---|
+{% for i in incidents %}
+| {{ i.ref }} | {{ i.fired_at | dt }} | {{ i.project }}/{{ i.service or '-' }} | {{ i.summary }} | {{ i.ack_seconds | dur }}({{ i.ack_status_zh }}) | {{ i.handling_seconds | dur }}({{ i.handling_status_zh }}) | {{ i.resolved_at | dt }} | {{ i.duration_seconds | dur }} |
+{% endfor %}
+{% else %}
+本月無事件。
+{% endif %}
+
+## 3. 維護作業
+
+{% if maintenance %}
+| 開始 | 結束 | 說明 |
+|---|---|---|
+{% for m in maintenance %}
+| {{ m.starts_at | dt }} | {{ (m.ended_early_at or m.ends_at) | dt }} | {{ m.comment }} |
+{% endfor %}
+{% else %}
+本月無計畫性維護。
+{% endif %}
+
+## 4. 憑證與網域
+
+| 類型 | 項目 | 剩餘天數 |
+|---|---|---|
+{% for c in certs %}
+| TLS 憑證 | {{ c.instance }} | {{ '%.0f' % c.days }} |
+{% endfor %}
+{% for d in domains %}
+| 網域 | {{ d.instance }} | {{ '%.0f' % d.days }} |
+{% endfor %}
+
+## 5. 用量型費用(實報實銷)
+
+{% if usage and usage["items"] %}
+| 項目 | 金額 | 備註 |
+|---|---|---|
+{% for u in usage["items"] %}
+| {{ u.name }} | {{ u.amount }} {{ u.unit }} | {{ u.note or '' }} |
+{% endfor %}
+{% else %}
+(本月用量資料待補)
+{% endif %}

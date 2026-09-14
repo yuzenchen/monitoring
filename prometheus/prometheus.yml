@@ -2,6 +2,8 @@ global:
   scrape_interval: 60s
   scrape_timeout: 15s
   evaluation_interval: 60s
+  external_labels:
+    monitor: mea-monitoring
 
 rule_files:
   - 'rules/*.yml'
@@ -11,37 +13,93 @@ alerting:
     - static_configs:
         - targets: ['alertmanager:9093']
 
+# 共用 relabel 說明(blackbox 類 job 皆相同):
+#   __address__ -> __param_target(探測目標)
+#   __param_target -> instance
+#   label module(若有)-> __param_module(覆寫 job 預設 module)
+#   __address__ -> blackbox:9115
 scrape_configs:
-  # Prometheus 自身
   - job_name: 'prometheus'
     static_configs:
       - targets: ['localhost:9090']
 
-  # Blackbox HTTP 探測 — 透過 file_sd 自動載入 targets/*-http.yml
+  - job_name: 'blackbox-exporter'
+    static_configs:
+      - targets: ['blackbox:9115']
+
+  - job_name: 'alertmanager'
+    static_configs:
+      - targets: ['alertmanager:9093']
+
+  - job_name: 'incident-log'
+    static_configs:
+      - targets: ['incident-log:8080']
+
+  # ---------- HTTP ----------
   - job_name: 'blackbox-http'
     metrics_path: /probe
+    scrape_timeout: 50s          # 允許 http_2xx_slow(45s)給 Render 冷啟動
     params:
       module: [http_2xx]
     file_sd_configs:
-      - files:
-          - 'targets/*-http.yml'
+      - files: ['targets/http/*.yml']
         refresh_interval: 30s
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [__param_target]
         target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
       - target_label: __address__
         replacement: blackbox:9115
 
-  # Blackbox TCP 探測 — 預留,加 targets/*-tcp.yml 自動生效
+  # ---------- TCP ----------
   - job_name: 'blackbox-tcp'
     metrics_path: /probe
     params:
       module: [tcp_connect]
     file_sd_configs:
-      - files:
-          - 'targets/*-tcp.yml'
+      - files: ['targets/tcp/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  # ---------- DNS(targets 由 gen-config 依 clients.yml domains 產生)----------
+  - job_name: 'blackbox-dns'
+    metrics_path: /probe
+    file_sd_configs:
+      - files: ['targets/dns/*.yml']
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: resolver
+      - source_labels: [domain]
+        target_label: instance
+      - source_labels: [module]
+        regex: (.+)
+        target_label: __param_module
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  # ---------- ICMP(僅 VPS)----------
+  - job_name: 'blackbox-icmp'
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    file_sd_configs:
+      - files: ['targets/icmp/*.yml']
         refresh_interval: 30s
     relabel_configs:
       - source_labels: [__address__]
@@ -51,7 +109,29 @@ scrape_configs:
       - target_label: __address__
         replacement: blackbox:9115
 
-  # Blackbox exporter 自身
-  - job_name: 'blackbox-exporter'
-    static_configs:
-      - targets: ['blackbox:9115']
+  # ---------- 網域到期(domain_exporter;whois 有限速,12h 一次)----------
+  - job_name: 'domain-expiry'
+    metrics_path: /probe
+    scrape_interval: 12h
+    scrape_timeout: 60s
+    file_sd_configs:
+      - files: ['targets/domain/*.yml']
+        refresh_interval: 5m
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: domain-exporter:9222
+
+  # ---------- VPS 主機 / 容器(有 agent 的專案才有)----------
+  - job_name: 'node'
+    file_sd_configs:
+      - files: ['targets/node/*.yml']
+        refresh_interval: 30s
+
+  - job_name: 'cadvisor'
+    file_sd_configs:
+      - files: ['targets/cadvisor/*.yml']
+        refresh_interval: 30s

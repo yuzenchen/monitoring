@@ -1,0 +1,9 @@
+- targets:
+    - db.example.com.tw:5432
+  labels:
+    client: example
+    project: example-site
+    service: postgres
+    env: prod
+    tier: advanced
+    hosting: vps

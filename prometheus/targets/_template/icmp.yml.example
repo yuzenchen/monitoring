@@ -1,0 +1,9 @@
+- targets:
+    - 203.0.113.10
+  labels:
+    client: example
+    project: example-site
+    service: host
+    env: prod
+    tier: advanced
+    hosting: vps

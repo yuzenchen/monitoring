@@ -9,7 +9,7 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
-      - '--storage.tsdb.retention.time=30d'
+      - '--storage.tsdb.retention.time=400d'   # 月報需回查上月;blackbox 級指標一年 < 1GB
       - '--web.enable-lifecycle'
     ports:
       - "9090:9090"
@@ -21,6 +21,8 @@ services:
     image: prom/blackbox-exporter:v0.25.0
     container_name: monitoring-blackbox
     restart: unless-stopped
+    cap_add:
+      - NET_RAW            # ICMP 探測需要
     volumes:
       - ./blackbox:/etc/blackbox_exporter
     command:
@@ -28,12 +30,17 @@ services:
     ports:
       - "9115:9115"
 
+  domain-exporter:
+    image: caarlos0/domain_exporter:v1.25.0
+    container_name: monitoring-domain-exporter
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9222:9222"
+
   alertmanager:
     image: prom/alertmanager:v0.27.0
     container_name: monitoring-alertmanager
     restart: unless-stopped
-    env_file:
-      - .env
     volumes:
       - ./alertmanager:/etc/alertmanager
       - alertmanager-data:/alertmanager
@@ -42,6 +49,31 @@ services:
       - '--storage.path=/alertmanager'
     ports:
       - "9093:9093"
+
+  # SLA 事件紀錄 / 月報 / 通知中繼(Telegram、LINE 預留)
+  incident-log:
+    build: ./incident-log
+    image: monitoring-incident-log:local
+    container_name: monitoring-incident-log
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Taipei
+      - DB_PATH=/data/incidents.db
+      - CLIENTS_FILE=/clients/clients.yml
+      - HOLIDAYS_FILE=/clients/holidays_tw.yml
+      - USAGE_DIR=/clients/usage
+      - SECRETS_DIR=/run/secrets
+      - PROM_URL=http://prometheus:9090
+      - AM_URL=http://alertmanager:9093
+      - BLACKBOX_URL=http://blackbox:9115
+    volumes:
+      - ./clients:/clients:ro
+      - ./alertmanager/secrets:/run/secrets:ro
+      - incident-data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - prometheus
 
   grafana:
     image: grafana/grafana:11.3.0
@@ -53,15 +85,27 @@ services:
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD:-change_me}
       - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=yesoreyeram-infinity-datasource   # 讀 incident-log JSON API(首次啟動需網路)
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./alertmanager/secrets:/run/secrets:ro   # datasource 用 $__file 取 incident_log_token
       - grafana-data:/var/lib/grafana
     ports:
       - "3030:3000"
     depends_on:
       - prometheus
 
+  # 設定產生器 / lint(不常駐):docker compose run --rm tools <cmd>
+  tools:
+    build: ./tools
+    image: monitoring-tools:local
+    profiles: ["tools"]
+    working_dir: /work
+    volumes:
+      - .:/work
+
 volumes:
   prometheus-data:
   alertmanager-data:
   grafana-data:
+  incident-data:

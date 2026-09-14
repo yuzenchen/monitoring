@@ -1,0 +1,244 @@
+{
+  "annotations": {"list": [{"builtIn": 1, "datasource": "-- Grafana --", "enable": true, "hide": true, "iconColor": "rgba(0, 211, 255, 1)", "name": "Annotations & Alerts", "type": "dashboard"}]},
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [{"title": "Blackbox Overview", "type": "link", "url": "/d/blackbox-overview", "icon": "dashboard"}, {"title": "Alertmanager", "type": "link", "url": "http://localhost:9093", "targetBlank": true, "icon": "bell"}],
+  "liveNow": false,
+  "panels": [
+    {"type": "row", "title": "目前狀態", "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0}, "id": 100, "panels": []},
+
+    {
+      "id": 1, "type": "stat", "title": "服務狀態(HTTP)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 6, "w": 12, "x": 0, "y": 1},
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"},
+        "mappings": [{"type": "value", "options": {"0": {"text": "DOWN", "color": "red", "index": 0}, "1": {"text": "UP", "color": "green", "index": 1}}}],
+        "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}}, "overrides": []},
+      "options": {"colorMode": "background", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "textMode": "value_and_name", "wideLayout": true,
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A", "instant": true,
+        "expr": "probe_success{job=\"blackbox-http\", client=~\"$client\", tier=~\"$tier\"}", "legendFormat": "{{client}} · {{project}}/{{service}}"}]
+    },
+    {
+      "id": 2, "type": "stat", "title": "目前 firing 告警數",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 6, "w": 4, "x": 12, "y": 1},
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "noValue": "0",
+        "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1}, {"color": "red", "value": 3}]}}, "overrides": []},
+      "options": {"colorMode": "background", "graphMode": "none", "textMode": "value", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A", "instant": true,
+        "expr": "sum(ALERTS{alertstate=\"firing\", alertname!=\"Watchdog\", client=~\"$client\", tier=~\"$tier\"}) or vector(0)"}]
+    },
+    {
+      "id": 3, "type": "stat", "title": "未結案事件",
+      "description": "來源:incident-log /metrics",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 6, "w": 4, "x": 16, "y": 1},
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "noValue": "0",
+        "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1}]}}, "overrides": []},
+      "options": {"colorMode": "background", "graphMode": "none", "textMode": "value", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A", "instant": true,
+        "expr": "sum(incident_log_open_incidents{client=~\"$client\", tier=~\"$tier\"}) or vector(0)"}]
+    },
+    {
+      "id": 4, "type": "stat", "title": "回覆逾期(SLA)",
+      "description": "已超過回覆期限但尚未 ack 的事件數",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 6, "w": 4, "x": 20, "y": 1},
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "noValue": "0",
+        "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "options": {"colorMode": "background", "graphMode": "none", "textMode": "value", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A", "instant": true,
+        "expr": "sum(incident_log_ack_overdue{client=~\"$client\", tier=~\"$tier\"}) or vector(0)"}]
+    },
+
+    {
+      "id": 5, "type": "table", "title": "目前 firing 告警",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 7},
+      "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}, "unit": "dateTimeFromNow"},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "severity"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "mappings", "value": [{"type": "value", "options": {"critical": {"color": "red", "index": 0}, "warning": {"color": "orange", "index": 1}, "info": {"color": "blue", "index": 2}}}]}]},
+          {"matcher": {"id": "byName", "options": "開始於"}, "properties": [{"id": "unit", "value": "dateTimeFromNow"}]}
+        ]},
+      "options": {"showHeader": true, "sortBy": [{"displayName": "severity", "desc": false}]},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A", "instant": true, "format": "table",
+        "expr": "ALERTS_FOR_STATE{alertname!=\"Watchdog\", client=~\"$client\", tier=~\"$tier\"} * 1000"}],
+      "transformations": [
+        {"id": "organize", "options": {"excludeByName": {"Time": true, "__name__": true, "job": true, "env": true, "team": true, "module": true, "cold_start": true, "hosting": true, "resolver": true},
+          "indexByName": {"client": 0, "tier": 1, "severity": 2, "alertname": 3, "project": 4, "service": 5, "instance": 6, "Value": 7},
+          "renameByName": {"Value": "開始於", "alertname": "告警", "instance": "目標"}}}
+      ]
+    },
+
+    {"type": "row", "title": "可用率 / SLA", "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 15}, "id": 101, "panels": []},
+
+    {
+      "id": 6, "type": "bargauge", "title": "30 天可用率(目標:代理人 99.9% / 進階 99.5% / 基本 99%)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 16},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "decimals": 3, "min": 0.98, "max": 1, "color": {"mode": "thresholds"},
+        "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 0.99}, {"color": "yellow", "value": 0.995}, {"color": "green", "value": 0.999}]}}, "overrides": []},
+      "options": {"displayMode": "gradient", "orientation": "horizontal", "showUnfilled": true, "valueMode": "color", "namePlacement": "top", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A", "instant": true,
+        "expr": "client:availability:ratio_30d{client=~\"$client\", tier=~\"$tier\"}", "legendFormat": "{{client}} · {{project}} ({{tier}})"}]
+    },
+    {
+      "id": 7, "type": "bargauge", "title": "7 天可用率",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 16},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "decimals": 3, "min": 0.98, "max": 1, "color": {"mode": "thresholds"},
+        "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 0.99}, {"color": "yellow", "value": 0.995}, {"color": "green", "value": 0.999}]}}, "overrides": []},
+      "options": {"displayMode": "gradient", "orientation": "horizontal", "showUnfilled": true, "valueMode": "color", "namePlacement": "top", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A", "instant": true,
+        "expr": "client:availability:ratio_7d{client=~\"$client\", tier=~\"$tier\"}", "legendFormat": "{{client}} · {{project}} ({{tier}})"}]
+    },
+    {
+      "id": 8, "type": "bargauge", "title": "24 小時可用率",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 16},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "decimals": 3, "min": 0.98, "max": 1, "color": {"mode": "thresholds"},
+        "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 0.99}, {"color": "yellow", "value": 0.995}, {"color": "green", "value": 0.999}]}}, "overrides": []},
+      "options": {"displayMode": "gradient", "orientation": "horizontal", "showUnfilled": true, "valueMode": "color", "namePlacement": "top", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A", "instant": true,
+        "expr": "client:availability:ratio_24h{client=~\"$client\", tier=~\"$tier\"}", "legendFormat": "{{client}} · {{project}} ({{tier}})"}]
+    },
+
+    {
+      "id": 9, "type": "state-timeline", "title": "各目標 UP/DOWN 時間軸",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 24},
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "custom": {"fillOpacity": 80, "lineWidth": 0},
+        "mappings": [{"type": "value", "options": {"0": {"text": "DOWN", "color": "red", "index": 0}, "1": {"text": "UP", "color": "green", "index": 1}}}],
+        "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}}, "overrides": []},
+      "options": {"mergeValues": true, "showValue": "never", "alignValue": "left", "rowHeight": 0.8, "legend": {"displayMode": "list", "placement": "bottom", "showLegend": false}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A",
+        "expr": "min by (client, project, service, instance) (probe_success{job=~\"blackbox-http|blackbox-tcp|blackbox-icmp\", client=~\"$client\", tier=~\"$tier\"})", "legendFormat": "{{client}} · {{project}}/{{service}}"}]
+    },
+
+    {
+      "id": 10, "type": "timeseries", "title": "每小時可用率(sli:probe_success:ratio_1h)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 32},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1, "custom": {"lineWidth": 2, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A",
+        "expr": "sli:probe_success:ratio_1h{client=~\"$client\", tier=~\"$tier\"}", "legendFormat": "{{project}}/{{service}}"}]
+    },
+    {
+      "id": 11, "type": "timeseries", "title": "回應時間",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 32},
+      "fieldConfig": {"defaults": {"unit": "s", "custom": {"lineWidth": 1, "fillOpacity": 5}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 3}]}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A",
+        "expr": "probe_duration_seconds{job=\"blackbox-http\", client=~\"$client\", tier=~\"$tier\"}", "legendFormat": "{{project}}/{{service}}"}]
+    },
+
+    {"type": "row", "title": "事件與 SLA 紀錄(incident-log)", "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 40}, "id": 102, "panels": []},
+
+    {
+      "id": 12, "type": "table", "title": "最近事件(含回覆 / 處理時間與 SLA 判定)",
+      "description": "資料來自 incident-log SQLite。ack = 合約「回覆」、handling = 「處理」。",
+      "datasource": {"type": "yesoreyeram-infinity-datasource", "uid": "incidentlog"},
+      "gridPos": {"h": 12, "w": 24, "x": 0, "y": 41},
+      "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": true}},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "回覆SLA"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "mappings", "value": [{"type": "value", "options": {"met": {"text": "達成", "color": "green", "index": 0}, "auto_resolved": {"text": "期限內自動恢復", "color": "green", "index": 1}, "pending": {"text": "進行中", "color": "blue", "index": 2}, "missed": {"text": "未達成", "color": "red", "index": 3}, "overdue": {"text": "逾期", "color": "red", "index": 4}}}]}]},
+          {"matcher": {"id": "byName", "options": "處理SLA"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "mappings", "value": [{"type": "value", "options": {"met": {"text": "達成", "color": "green", "index": 0}, "auto_resolved": {"text": "期限內自動恢復", "color": "green", "index": 1}, "pending": {"text": "進行中", "color": "blue", "index": 2}, "missed": {"text": "未達成", "color": "red", "index": 3}, "overdue": {"text": "逾期", "color": "red", "index": 4}}}]}]},
+          {"matcher": {"id": "byName", "options": "severity"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "mappings", "value": [{"type": "value", "options": {"critical": {"color": "red", "index": 0}, "warning": {"color": "orange", "index": 1}}}]}]},
+          {"matcher": {"id": "byName", "options": "回覆耗時"}, "properties": [{"id": "unit", "value": "s"}]},
+          {"matcher": {"id": "byName", "options": "處理耗時"}, "properties": [{"id": "unit", "value": "s"}]},
+          {"matcher": {"id": "byName", "options": "持續"}, "properties": [{"id": "unit", "value": "s"}]}
+        ]},
+      "options": {"showHeader": true, "sortBy": [{"displayName": "發生", "desc": true}]},
+      "targets": [{
+        "datasource": {"type": "yesoreyeram-infinity-datasource", "uid": "incidentlog"},
+        "refId": "A", "type": "json", "source": "url", "format": "table", "parser": "backend",
+        "url": "http://incident-log:8080/incidents?client=${client:pipe}&limit=100",
+        "url_options": {"method": "GET", "data": ""},
+        "root_selector": "items",
+        "columns": [
+          {"selector": "ref", "text": "編號", "type": "string"},
+          {"selector": "client", "text": "client", "type": "string"},
+          {"selector": "tier", "text": "tier", "type": "string"},
+          {"selector": "severity", "text": "severity", "type": "string"},
+          {"selector": "summary", "text": "摘要", "type": "string"},
+          {"selector": "fired_at", "text": "發生", "type": "timestamp"},
+          {"selector": "ack_seconds", "text": "回覆耗時", "type": "number"},
+          {"selector": "ack_status", "text": "回覆SLA", "type": "string"},
+          {"selector": "ack_actor", "text": "回覆者", "type": "string"},
+          {"selector": "handling_seconds", "text": "處理耗時", "type": "number"},
+          {"selector": "handling_status", "text": "處理SLA", "type": "string"},
+          {"selector": "resolved_at", "text": "恢復", "type": "timestamp"},
+          {"selector": "duration_seconds", "text": "持續", "type": "number"}
+        ]
+      }]
+    },
+    {
+      "id": 13, "type": "table", "title": "進行中的維護窗口",
+      "datasource": {"type": "yesoreyeram-infinity-datasource", "uid": "incidentlog"},
+      "gridPos": {"h": 6, "w": 12, "x": 0, "y": 53},
+      "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}}, "overrides": []},
+      "options": {"showHeader": true},
+      "targets": [{
+        "datasource": {"type": "yesoreyeram-infinity-datasource", "uid": "incidentlog"},
+        "refId": "A", "type": "json", "source": "url", "format": "table", "parser": "backend",
+        "url": "http://incident-log:8080/maintenance?active=true",
+        "url_options": {"method": "GET", "data": ""},
+        "root_selector": "items",
+        "columns": [
+          {"selector": "id", "text": "id", "type": "number"},
+          {"selector": "client", "text": "client", "type": "string"},
+          {"selector": "starts_at", "text": "開始", "type": "timestamp"},
+          {"selector": "ends_at", "text": "結束", "type": "timestamp"},
+          {"selector": "comment", "text": "說明", "type": "string"},
+          {"selector": "created_by", "text": "建立者", "type": "string"}
+        ]
+      }]
+    },
+
+    {
+      "id": 14, "type": "table", "title": "憑證 / 網域剩餘天數",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 6, "w": 12, "x": 12, "y": 53},
+      "fieldConfig": {"defaults": {"unit": "d", "decimals": 0, "custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+        "overrides": [{"matcher": {"id": "byName", "options": "剩餘天數"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "color-background"}}, {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 14}, {"color": "yellow", "value": 30}, {"color": "green", "value": 45}]}}]}]},
+      "options": {"showHeader": true, "sortBy": [{"displayName": "剩餘天數", "desc": false}]},
+      "targets": [
+        {"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "A", "instant": true, "format": "table",
+          "expr": "label_replace((probe_ssl_earliest_cert_expiry{job=\"blackbox-http\", client=~\"$client\", tier=~\"$tier\"} - time()) / 86400, \"kind\", \"TLS 憑證\", \"\", \"\")"},
+        {"datasource": {"type": "prometheus", "uid": "prometheus"}, "refId": "B", "instant": true, "format": "table",
+          "expr": "label_replace(domain_expiry_days{client=~\"$client\", tier=~\"$tier\"}, \"kind\", \"網域\", \"\", \"\")"}
+      ],
+      "transformations": [
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {"excludeByName": {"Time": true, "__name__": true, "job": true, "env": true, "team": true, "module": true, "cold_start": true, "hosting": true, "tier": true, "service": true, "domain": true},
+          "indexByName": {"kind": 0, "client": 1, "project": 2, "instance": 3, "Value": 4, "Value #A": 4, "Value #B": 5},
+          "renameByName": {"kind": "類型", "instance": "項目", "Value": "剩餘天數", "Value #A": "剩餘天數", "Value #B": "剩餘天數"}}}
+      ]
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["sla", "clients"],
+  "templating": {"list": [
+    {"name": "client", "label": "客戶", "type": "query", "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "query": {"query": "label_values(probe_success{job=\"blackbox-http\"}, client)", "refId": "client"},
+      "definition": "label_values(probe_success{job=\"blackbox-http\"}, client)",
+      "refresh": 2, "includeAll": true, "allValue": ".*", "multi": true, "sort": 1, "current": {"selected": true, "text": ["All"], "value": ["$__all"]}},
+    {"name": "tier", "label": "等級", "type": "query", "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "query": {"query": "label_values(probe_success{job=\"blackbox-http\", client=~\"$client\"}, tier)", "refId": "tier"},
+      "definition": "label_values(probe_success{job=\"blackbox-http\", client=~\"$client\"}, tier)",
+      "refresh": 2, "includeAll": true, "allValue": ".*", "multi": true, "sort": 1, "current": {"selected": true, "text": ["All"], "value": ["$__all"]}}
+  ]},
+  "time": {"from": "now-24h", "to": "now"},
+  "timepicker": {},
+  "timezone": "Asia/Taipei",
+  "title": "Client SLA",
+  "uid": "client-sla",
+  "version": 1,
+  "weekStart": ""
+}

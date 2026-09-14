@@ -1,17 +1,40 @@
 groups:
   - name: http_probes
     rules:
+      # 連線層失敗:DNS / TCP / TLS / timeout(沒有拿到 HTTP 狀態碼)
       - alert: HttpProbeDown
-        expr: probe_success{job="blackbox-http"} == 0
+        expr: |
+          probe_success{job="blackbox-http"} == 0
+          unless on(instance, job) probe_http_status_code{job="blackbox-http"} >= 400
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "[{{ $labels.project }}/{{ $labels.service }}] 無法存取 ({{ $labels.env }})"
-          description: "{{ $labels.instance }} 連續探測失敗 ≥ 2 分鐘"
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 無法連線 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 連續探測失敗 ≥ 2 分鐘(連線層:DNS/TCP/TLS/逾時)"
+
+      # 應用層失敗:連得上但回 4xx/5xx
+      - alert: HttpStatusError
+        expr: probe_http_status_code{job="blackbox-http"} >= 400
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] HTTP {{ $value }} 錯誤 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 持續回傳 HTTP {{ $value }} ≥ 2 分鐘"
+
+      # 內容斷言失敗(http_2xx_html / http_json_ok 的 regexp 檢查)
+      - alert: HttpContentMismatch
+        expr: probe_failed_due_to_regex{job="blackbox-http"} == 1
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 頁面內容異常 ({{ $labels.env }})"
+          description: "{{ $labels.instance }} 回應內容不符預期(可能白畫面 / 錯誤頁 / 資料庫連線失敗)"
 
       - alert: HttpSlowResponse
-        expr: probe_duration_seconds{job="blackbox-http"} > 3
+        expr: probe_duration_seconds{job="blackbox-http", cold_start!="true"} > 3
         for: 5m
         labels:
           severity: warning
@@ -19,14 +42,14 @@ groups:
           summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>3s)"
           description: "{{ $labels.instance }} 持續 5 分鐘回應 > 3 秒,目前 {{ $value | humanizeDuration }}"
 
-      - alert: HttpStatusNot2xx
-        expr: probe_http_status_code{job="blackbox-http"} != 0 and probe_success{job="blackbox-http"} == 0
-        for: 5m
+      - alert: HttpSlowResponseColdStart
+        expr: probe_duration_seconds{job="blackbox-http", cold_start="true"} > 10
+        for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "[{{ $labels.project }}/{{ $labels.service }}] HTTP 狀態異常 {{ $value }}"
-          description: "{{ $labels.instance }} 回傳非 2xx 狀態碼"
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] 回應緩慢 (>10s,冷啟動目標)"
+          description: "{{ $labels.instance }} 持續 10 分鐘回應 > 10 秒,目前 {{ $value | humanizeDuration }}"
 
       - alert: TlsCertExpiringSoon
         expr: (probe_ssl_earliest_cert_expiry{job="blackbox-http"} - time()) / 86400 < 14
@@ -34,5 +57,14 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "[{{ $labels.instance }}] TLS 憑證即將到期"
-          description: "剩餘 {{ $value | humanize }} 天後到期 — 請確認自動續期狀態"
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] TLS 憑證 {{ $value | printf \"%.0f\" }} 天後到期"
+          description: "{{ $labels.instance }} 請確認自動續期狀態"
+
+      - alert: TlsCertExpiringCritical
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox-http"} - time()) / 86400 < 7
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}/{{ $labels.service }}] TLS 憑證 {{ $value | printf \"%.0f\" }} 天內到期"
+          description: "{{ $labels.instance }} 需立即處理續期"

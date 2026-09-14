@@ -1,0 +1,15 @@
+groups:
+  - name: sli_recording
+    interval: 60s
+    rules:
+      # 每個目標的可用率(1h 視窗),長期保存與報表用
+      - record: sli:probe_success:ratio_1h
+        expr: avg_over_time(probe_success{job="blackbox-http"}[1h])
+
+      # 每客戶 / 專案的可用率(prod)
+      - record: client:availability:ratio_24h
+        expr: avg by (client, project, tier) (avg_over_time(probe_success{job="blackbox-http", env="prod"}[24h]))
+      - record: client:availability:ratio_7d
+        expr: avg by (client, project, tier) (avg_over_time(probe_success{job="blackbox-http", env="prod"}[7d]))
+      - record: client:availability:ratio_30d
+        expr: avg by (client, project, tier) (avg_over_time(probe_success{job="blackbox-http", env="prod"}[30d]))

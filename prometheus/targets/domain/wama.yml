@@ -1,0 +1,11 @@
+# 本檔由 tools/gen_config.py 依 clients/clients.yml 產生 — 請勿手改,改 clients.yml 後重跑 scripts/gen-config.ps1
+- targets:
+  - umimididi.com
+  labels:
+    client: wama
+    tier: agent
+    env: prod
+    hosting: paas
+    project: wama-house
+    service: domain
+    domain: umimididi.com

@@ -1,0 +1,45 @@
+# 客戶登錄檔(單一事實來源):等級、通知目標、網域。
+# 複製為 clients/clients.yml 後填寫。clients.yml 含 chat_id / email,已 gitignore,絕不進 git。
+# 修改後執行 scripts\gen-config.ps1 重新產生 alertmanager.yml / blackbox.yml / dns 與 domain targets。
+
+smtp:
+  smarthost: smtp.gmail.com:587
+  from: you@gmail.com            # 寄件者(Gmail 需與登入帳號相同)
+  username: you@gmail.com
+  # 密碼放 alertmanager/secrets/smtp_password(Gmail「應用程式密碼」)
+
+internal:
+  name: 內部值班
+  telegram_chat_id: -1001111111111   # 內部值班群(或你自己的 user id)
+  emails:
+    - ops@example.com
+
+business_hours:                   # 基本維運 SLA 計時用
+  tz: Asia/Taipei
+  start: "09:00"
+  end: "18:00"
+  weekdays: [1, 2, 3, 4, 5]       # 1=週一
+
+# 各等級 SLA 目標(秒;basic 以營業日計:1d = 1 個營業日)
+sla:
+  agent:    { ack: 300,  handling: 3600 }
+  advanced: { ack: 7200, handling: 14400 }
+  basic:    { ack: 1d,   handling: 3d }
+
+clients:
+  - slug: wama                    # 需與 prometheus/targets/<slug>/ 目錄與 target 的 client label 一致
+    name: 瓦瑪之家
+    project: wama-house           # 預設 project label(dns/domain targets 用)
+    tier: agent                   # basic / advanced / agent
+    hosting: paas                 # paas / vps / shared
+    telegram_chat_id: -1002222222222   # 客戶專屬群組(代理人 / 進階才會收到通知)
+    emails:
+      - pm@client.example
+    domains:
+      - name: umimididi.com                # 自有網域:DNS 解析檢查 + whois 網域到期
+      - name: petsnack-backend.onrender.com
+        skip_whois: true
+      # - name: example.com.tw             # 自有網域:DNS 檢查 + whois 到期
+      #   expect: ["203.0.113.10"]         # 選填:預期 A 記錄
+    line: null                    # Phase 2:LINE Messaging API(見 docs/LINE-需求.md)
+    notes: ""

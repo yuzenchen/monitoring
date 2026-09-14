@@ -1,0 +1,11 @@
+groups:
+  - name: icmp_probes
+    rules:
+      - alert: IcmpHostDown
+        expr: probe_success{job="blackbox-icmp"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}] 主機 {{ $labels.instance }} ping 不通"
+          description: "ICMP 連續失敗 ≥ 3 分鐘,主機可能當機或網路中斷"

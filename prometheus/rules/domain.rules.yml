@@ -1,0 +1,29 @@
+groups:
+  - name: domain_expiry
+    rules:
+      - alert: DomainExpiringSoon
+        expr: domain_expiry_days{job="domain-expiry"} < 30
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.project }}] 網域 {{ $labels.instance }} {{ $value | printf \"%.0f\" }} 天後到期"
+          description: "請確認註冊商自動續約與付款方式"
+
+      - alert: DomainExpiringCritical
+        expr: domain_expiry_days{job="domain-expiry"} < 14
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.project }}] 網域 {{ $labels.instance }} {{ $value | printf \"%.0f\" }} 天內到期"
+          description: "需立即續約,否則網站與信箱將中斷"
+
+      - alert: DomainWhoisFailed
+        expr: domain_probe_success{job="domain-expiry"} == 0
+        for: 24h
+        labels:
+          severity: info
+        annotations:
+          summary: "[{{ $labels.project }}] 網域 {{ $labels.instance }} whois 查詢失敗超過 24h"
+          description: "可能是 TLD 不支援或被限速,請手動確認到期日"

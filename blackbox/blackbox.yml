@@ -1,4 +1,7 @@
+# 本檔由 tools/gen_config.py 依 clients/clients.yml 產生 — 請勿手改,改 clients.yml 後重跑 scripts/gen-config.ps1
 modules:
+  # ---------- HTTP ----------
+  # 一般 2xx(接受 301/302/304 重導)
   http_2xx:
     prober: http
     timeout: 10s
@@ -8,10 +11,47 @@ modules:
       valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
       valid_status_codes: [200, 301, 302, 304]
       follow_redirects: true
-      fail_if_ssl: false
-      fail_if_not_ssl: false
       tls_config:
         insecure_skip_verify: false
+
+  # HTML 頁面:必須有完整 </html>,且不得出現常見錯誤字串(WordPress 白畫面 / DB 連線失敗)
+  http_2xx_html:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      preferred_ip_protocol: "ip4"
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      valid_status_codes: [200]
+      follow_redirects: true
+      fail_if_body_not_matches_regexp:
+        - "(?i)</html>"
+      fail_if_body_matches_regexp:
+        - "(?i)Fatal error"
+        - "(?i)Error establishing a database connection"
+        - "(?i)There has been a critical error on this website"
+
+  # JSON 健康端點:內容需含 "status":"ok" 或 "ok":true
+  http_json_ok:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      preferred_ip_protocol: "ip4"
+      valid_status_codes: [200]
+      fail_if_body_not_matches_regexp:
+        - '(?i)("status"\s*:\s*"(ok|up|healthy)"|"ok"\s*:\s*true)'
+
+  # 冷啟動目標(Render free):timeout 放寬到 45s
+  http_2xx_slow:
+    prober: http
+    timeout: 45s
+    http:
+      method: GET
+      preferred_ip_protocol: "ip4"
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      valid_status_codes: [200, 301, 302, 304]
+      follow_redirects: true
 
   http_2xx_post:
     prober: http
@@ -22,6 +62,7 @@ modules:
         Content-Type: application/json
       valid_status_codes: [200, 201]
 
+  # ---------- TCP / ICMP ----------
   tcp_connect:
     prober: tcp
     timeout: 5s
@@ -31,3 +72,25 @@ modules:
     timeout: 5s
     icmp:
       preferred_ip_protocol: "ip4"
+
+  # ---------- DNS(每網域一個模組,由 clients.yml domains 產生)----------
+  dns_umimididi_com:
+    prober: dns
+    timeout: 5s
+    dns:
+      query_name: "umimididi.com"
+      query_type: "A"
+      preferred_ip_protocol: "ip4"
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+          - ".*\tIN\t(A|CNAME)\t.+"
+  dns_petsnack_backend_onrender_com:
+    prober: dns
+    timeout: 5s
+    dns:
+      query_name: "petsnack-backend.onrender.com"
+      query_type: "A"
+      preferred_ip_protocol: "ip4"
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+          - ".*\tIN\t(A|CNAME)\t.+"

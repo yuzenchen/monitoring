@@ -1,0 +1,45 @@
+groups:
+  - name: monitoring_self
+    rules:
+      # 死人開關:永遠 firing,Alertmanager 每分鐘送到 healthchecks.io;沒送到就代表監控系統本身掛了
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "監控系統心跳(永遠 firing 是正常的)"
+
+      - alert: BlackboxExporterDown
+        expr: up{job="blackbox-exporter"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Blackbox exporter 失聯"
+          description: "所有黑箱探測將失效,此告警會抑制其他 probe 告警"
+
+      - alert: IncidentLogDown
+        expr: up{job="incident-log"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "incident-log 服務失聯"
+          description: "SLA 事件紀錄與 LINE 中繼將失效"
+
+      - alert: DomainExporterDown
+        expr: up{job="domain-expiry"} == 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "domain_exporter 失聯:{{ $labels.instance }}"
+
+      - alert: AlertmanagerNotificationsFailing
+        expr: rate(alertmanager_notifications_failed_total[15m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Alertmanager 通知發送失敗:{{ $labels.integration }}"
+          description: "請檢查 Telegram token / SMTP / webhook 設定"

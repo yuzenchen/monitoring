@@ -1,0 +1,25 @@
+# 本檔由 tools/gen_config.py 依 clients/clients.yml 產生 — 請勿手改,改 clients.yml 後重跑 scripts/gen-config.ps1
+- targets:
+  - 1.1.1.1
+  - 8.8.8.8
+  labels:
+    client: wama
+    tier: agent
+    env: prod
+    hosting: paas
+    project: wama-house
+    service: dns
+    domain: umimididi.com
+    module: dns_umimididi_com
+- targets:
+  - 1.1.1.1
+  - 8.8.8.8
+  labels:
+    client: wama
+    tier: agent
+    env: prod
+    hosting: paas
+    project: wama-house
+    service: dns
+    domain: petsnack-backend.onrender.com
+    module: dns_petsnack_backend_onrender_com

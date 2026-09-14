@@ -1,9 +1,20 @@
 # 機密
 .env
-alertmanager/secrets/telegram_token
-alertmanager/secrets/*.token
-alertmanager/secrets/line_*
+alertmanager/secrets/*
+!alertmanager/secrets/*.example
+!alertmanager/secrets/README.md
 
-# 本機資料 (volume 是 docker named volume,不會出現在這,但保險)
+# 含客戶 chat_id / email 的檔案(repo 為公開,絕不進 git)
+clients/clients.yml
+clients/usage/
+# alertmanager.yml 由 gen-config 產生,含客戶 chat_id / email
+alertmanager/alertmanager.yml
+
+# 本機資料
 data/
 *.log
+incident-log/**/__pycache__/
+tools/**/__pycache__/
+
+# 告警測試暫存目標
+prometheus/targets/*/*.test.yml

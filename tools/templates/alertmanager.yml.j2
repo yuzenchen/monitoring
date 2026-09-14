@@ -1,0 +1,166 @@
+global:
+  resolve_timeout: 5m
+[% if smtp %]
+  smtp_smarthost: [[ smtp.smarthost ]]
+  smtp_from: [[ smtp.from ]]
+  smtp_auth_username: [[ smtp.username ]]
+  smtp_auth_password_file: /etc/alertmanager/secrets/smtp_password
+  smtp_require_tls: true
+[% endif %]
+
+templates:
+  - /etc/alertmanager/templates/*.tmpl
+
+# 路由原則:
+#   1. Watchdog(死人開關)只送 healthchecks.io
+#   2. 其他所有告警先進 incident-log(SLA 事件紀錄),continue
+#   3. 每客戶一枝:agent/advanced 的 critical 送客戶(TG + Email),再落到內部值班;basic 只到內部
+#   4. 沒有 client label 的(監控系統自身)直接到內部值班
+route:
+  receiver: internal-oncall
+  group_by: [client, project, alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['alertname="Watchdog"']
+      receiver: [[ 'deadman' if deadman else 'blackhole' ]]
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+
+    - receiver: incident-log
+      continue: true
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 1h
+
+[% for c in clients %]
+    # ---- [[ c.slug ]] ([[ c.name ]]) tier=[[ c.tier ]] ----
+    - matchers: ['client="[[ c.slug ]]"']
+      receiver: internal-oncall
+      routes:
+[% if c.tier in ('agent', 'advanced') %]
+        - matchers: ['severity="critical"']
+          receiver: client-[[ c.slug ]]
+          group_wait: [[ '10s' if c.tier == 'agent' else '30s' ]]
+          repeat_interval: [[ '1h' if c.tier == 'agent' else '4h' ]]
+          continue: true
+[% if smtp and c.emails %]
+        - matchers: ['severity="warning"', 'alertname=~"TlsCertExpiringSoon|DomainExpiringSoon"']
+          receiver: client-[[ c.slug ]]-email
+          repeat_interval: 24h
+          continue: true
+[% endif %]
+[% endif %]
+        - receiver: internal-oncall
+          repeat_interval: [[ '24h' if c.tier == 'basic' else '4h' ]]
+
+[% endfor %]
+receivers:
+  - name: blackhole
+
+[% if deadman %]
+  - name: deadman
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/deadman_url
+        send_resolved: false
+[% endif %]
+
+  - name: incident-log
+    webhook_configs:
+      - url: http://incident-log:8080/alertmanager
+        send_resolved: true
+        max_alerts: 0
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/secrets/incident_log_token
+
+  - name: internal-oncall
+[% if internal.telegram_chat_id %]
+    telegram_configs:
+      - send_resolved: true
+        bot_token_file: /etc/alertmanager/secrets/telegram_token
+        chat_id: [[ internal.telegram_chat_id ]]
+        parse_mode: HTML
+        message: '{{ template "telegram.internal" . }}'
+[% endif %]
+[% if smtp and internal.emails %]
+    email_configs:
+      - send_resolved: true
+        to: '[[ internal.emails | join(", ") ]]'
+        headers:
+          Subject: '{{ template "email.internal.subject" . }}'
+        html: '{{ template "email.internal.html" . }}'
+[% endif %]
+
+[% for c in clients %]
+  - name: client-[[ c.slug ]]
+[% if c.telegram_chat_id %]
+    telegram_configs:
+      - send_resolved: true
+        bot_token_file: /etc/alertmanager/secrets/telegram_token
+        chat_id: [[ c.telegram_chat_id ]]
+        parse_mode: HTML
+        message: '{{ template "telegram.client" . }}'
+[% endif %]
+[% if smtp and c.emails %]
+    email_configs:
+      - send_resolved: true
+        to: '[[ c.emails | join(", ") ]]'
+        headers:
+          Subject: '{{ template "email.client.subject" . }}'
+        html: '{{ template "email.client.html" . }}'
+[% endif %]
+[% if c.line %]
+    # LINE:經 incident-log 中繼(Phase 2)
+    webhook_configs:
+      - url: http://incident-log:8080/line/push
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/secrets/incident_log_token
+[% endif %]
+
+[% if smtp and c.emails %]
+  - name: client-[[ c.slug ]]-email
+    email_configs:
+      - send_resolved: false
+        to: '[[ c.emails | join(", ") ]]'
+        headers:
+          Subject: '{{ template "email.client.subject" . }}'
+        html: '{{ template "email.client.html" . }}'
+
+[% endif %]
+[% endfor %]
+inhibit_rules:
+  # 監控系統自身故障 → 抑制所有探測告警,避免全客戶誤報
+  - source_matchers: ['alertname="BlackboxExporterDown"']
+    target_matchers: ['job=~"blackbox-.*"']
+
+  # 連線層掛了 → 不用再說慢 / 內容錯 / 狀態碼錯
+  - source_matchers: ['alertname="HttpProbeDown"']
+    target_matchers: ['alertname=~"HttpSlowResponse|HttpSlowResponseColdStart|HttpContentMismatch|HttpStatusError"']
+    equal: [instance]
+
+  # DNS 解析失敗是根因 → 抑制同網域的 HTTP 不通
+  - source_matchers: ['alertname="DnsLookupFailed"']
+    target_matchers: ['alertname="HttpProbeDown"']
+    equal: [client, domain]
+
+  # 主機掛了 → 抑制同客戶 VPS 上的所有服務告警
+  - source_matchers: ['alertname=~"IcmpHostDown|NodeDown"']
+    target_matchers: ['job=~"blackbox-.*|cadvisor"', 'hosting="vps"']
+    equal: [client]
+
+  # 到期:critical 出現後不再送 warning 版
+  - source_matchers: ['alertname=~"TlsCertExpiringCritical|DomainExpiringCritical"']
+    target_matchers: ['alertname=~"TlsCertExpiringSoon|DomainExpiringSoon"']
+    equal: [instance]
+
+  # 同 instance critical 抑制 warning
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: [client, project, service, instance]

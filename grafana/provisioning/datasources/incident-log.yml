@@ -1,0 +1,16 @@
+apiVersion: 1
+
+# incident-log(SQLite 事件紀錄)透過 Infinity 外掛以 JSON API 讀取。
+# Bearer token 由 secrets 檔展開($__file),不寫在這裡。
+datasources:
+  - name: incident-log
+    uid: incidentlog
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    editable: false
+    jsonData:
+      auth_method: bearerToken
+      allowedHosts:
+        - http://incident-log:8080
+    secureJsonData:
+      bearerToken: $__file{/run/secrets/incident_log_token}

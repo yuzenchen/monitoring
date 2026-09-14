@@ -1,0 +1,81 @@
+{{/* 時間一律顯示台北時間:容器沒有 tzdata,直接 +8h(28800000000000ns) */}}
+{{ define "tw.time" }}{{ (.Add 28800000000000).Format "2006-01-02 15:04" }}{{ end }}
+{{ define "tw.clock" }}{{ (.Add 28800000000000).Format "15:04" }}{{ end }}
+
+{{/* ================= 內部值班(含技術細節) ================= */}}
+{{ define "telegram.internal" -}}
+<b>[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}</b>
+{{- if .CommonLabels.client }}
+客戶:<code>{{ .CommonLabels.client }}</code> tier=<code>{{ .CommonLabels.tier }}</code>{{ end }}
+{{ range .Alerts -}}
+• <b>{{ .Labels.project }}/{{ .Labels.service }}</b> {{ .Labels.env }} <i>{{ .Labels.severity }}</i>
+  {{ .Annotations.summary }}
+  {{- if .Annotations.description }}
+  {{ .Annotations.description }}{{ end }}
+  {{- if .Labels.instance }}
+  <code>{{ .Labels.instance }}</code>{{ end }}
+  開始 {{ template "tw.time" .StartsAt }}{{ if eq .Status "resolved" }} → 恢復 {{ template "tw.clock" .EndsAt }}({{ printf "%.0f" (.EndsAt.Sub .StartsAt).Minutes }} 分){{ end }}
+{{ end -}}
+{{ end }}
+
+{{ define "email.internal.subject" -}}
+[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} {{ if .CommonLabels.client }}{{ .CommonLabels.client }}/{{ end }}{{ .CommonLabels.project }}
+{{- end }}
+
+{{ define "email.internal.html" -}}
+<html><body style="font-family:sans-serif;font-size:14px">
+<h3>[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}</h3>
+<p>客戶:{{ .CommonLabels.client }} / tier:{{ .CommonLabels.tier }}</p>
+<table border="1" cellpadding="6" style="border-collapse:collapse">
+<tr><th>服務</th><th>嚴重度</th><th>摘要</th><th>目標</th><th>開始(台北)</th><th>恢復</th></tr>
+{{ range .Alerts -}}
+<tr><td>{{ .Labels.project }}/{{ .Labels.service }}</td><td>{{ .Labels.severity }}</td>
+<td>{{ .Annotations.summary }}<br><small>{{ .Annotations.description }}</small></td>
+<td>{{ .Labels.instance }}</td><td>{{ template "tw.time" .StartsAt }}</td>
+<td>{{ if eq .Status "resolved" }}{{ template "tw.time" .EndsAt }}{{ else }}-{{ end }}</td></tr>
+{{ end -}}
+</table>
+</body></html>
+{{- end }}
+
+{{/* ================= 客戶版(不含內部術語) ================= */}}
+{{ define "telegram.client" -}}
+{{ if eq .Status "firing" -}}
+<b>【監控通知|偵測到異常】</b>{{ .CommonLabels.project }}
+時間:{{ template "tw.time" (index .Alerts 0).StartsAt }}(台北)
+{{ range .Alerts.Firing -}}
+• {{ .Annotations.summary }}
+{{ end -}}
+狀態:監控系統已自動偵測到此狀況,值班工程師已同步收到通知並開始確認。
+後續:確認影響範圍與原因後,會在此群組更新進度。
+{{- else -}}
+<b>【監控通知|已恢復】</b>{{ .CommonLabels.project }}
+{{ range .Alerts.Resolved -}}
+• {{ .Annotations.summary }}
+  中斷區間:{{ template "tw.clock" .StartsAt }} – {{ template "tw.clock" .EndsAt }}(約 {{ printf "%.0f" (.EndsAt.Sub .StartsAt).Minutes }} 分鐘)
+{{ end -}}
+狀態:服務已恢復正常。若為非計畫性中斷,工程師將於 1 個工作日內提供原因說明。
+{{- end }}
+{{- end }}
+
+{{ define "email.client.subject" -}}
+【監控通知{{ if eq .Status "firing" }}|偵測到異常{{ else }}|已恢復{{ end }}】{{ .CommonLabels.project }}
+{{- end }}
+
+{{ define "email.client.html" -}}
+<html><body style="font-family:sans-serif;font-size:14px;line-height:1.6">
+{{ if eq .Status "firing" -}}
+<h3>【監控通知|偵測到異常】{{ .CommonLabels.project }}</h3>
+<p>時間:{{ template "tw.time" (index .Alerts 0).StartsAt }}(台北)</p>
+<ul>{{ range .Alerts.Firing }}<li>{{ .Annotations.summary }}</li>{{ end }}</ul>
+<p>監控系統已自動偵測到此狀況,值班工程師已同步收到通知並開始確認。<br>
+確認影響範圍與原因後,我們會再更新進度。</p>
+{{- else -}}
+<h3>【監控通知|已恢復】{{ .CommonLabels.project }}</h3>
+<ul>{{ range .Alerts.Resolved }}<li>{{ .Annotations.summary }}<br>
+<small>中斷區間:{{ template "tw.time" .StartsAt }} – {{ template "tw.clock" .EndsAt }}(約 {{ printf "%.0f" (.EndsAt.Sub .StartsAt).Minutes }} 分鐘)</small></li>{{ end }}</ul>
+<p>服務已恢復正常。若為非計畫性中斷,工程師將於 1 個工作日內提供原因說明。</p>
+{{- end }}
+<p style="color:#888;font-size:12px">此信由維運監控系統自動發送。</p>
+</body></html>
+{{- end }}
